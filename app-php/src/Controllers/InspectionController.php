@@ -20,6 +20,20 @@ class InspectionController
     }
 
     /**
+     * Dashboard thống kê chất lượng bằng Chart.js + Alpine.js
+     */
+    public function dashboard(): void
+    {
+        $user = AuthController::requireAuth();
+        $stats = $this->productModel->getDashboardStats();
+        $batchSummary = $this->productModel->getBatchQualitySummary();
+        $defectStats = $this->productModel->getDefectTypeStatistics();
+        $recentInspections = $this->productModel->getAll(null, null, 1, 5);
+
+        require __DIR__ . '/../../templates/inspection/dashboard.php';
+    }
+
+    /**
      * Danh sách kiểm định kèm bộ lọc
      */
     public function index(): void
@@ -242,7 +256,9 @@ class InspectionController
             $defectCount = (int)($data['defect_count'] ?? 0);
             $maxConf = isset($data['max_confidence']) ? (float)$data['max_confidence'] : 0.0;
             $modelVersion = $data['model_version'] ?? null;
-            $defectDetails = json_encode($data['defects'] ?? [], JSON_UNESCAPED_UNICODE);
+            $processingTimeMs = isset($data['processing_time_ms']) ? (float)$data['processing_time_ms'] : null;
+            $defectsList = is_array($data['defects'] ?? null) ? $data['defects'] : [];
+            $defectDetails = json_encode($defectsList, JSON_UNESCAPED_UNICODE);
 
             $relativeResultPath = null;
             if (!empty($data['annotated_image_base64'])) {
@@ -260,7 +276,9 @@ class InspectionController
                 $maxConf,
                 $defectDetails,
                 $relativeResultPath,
-                $modelVersion
+                $modelVersion,
+                $processingTimeMs,
+                $defectsList
             );
 
             $actionName = $triggeredByUserId ? 'AI_RETRY_SUCCESS' : 'AI_INFERRED';
@@ -299,6 +317,23 @@ class InspectionController
         $message = null;
         $overrideError = null;
 
+        // Đánh dấu vùng lỗi dương tính giả (False Positive)
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['toggle_fp_defect_id'])) {
+            $defectId = (int)$_POST['toggle_fp_defect_id'];
+            $newFpState = ((int)($_POST['new_fp_state'] ?? 0)) === 1;
+            if ($this->productModel->toggleDefectFalsePositive($defectId, $id, $newFpState)) {
+                $this->historyModel->log(
+                    $id,
+                    'MARK_FALSE_POSITIVE',
+                    null,
+                    null,
+                    (int)$user['id'],
+                    ($newFpState ? 'Đánh dấu' : 'Bỏ đánh dấu') . " vùng lỗi #{$defectId} là dương tính giả"
+                );
+                $message = "Đã cập nhật trạng thái dương tính giả cho vùng lỗi #{$defectId}.";
+            }
+        }
+
         // Xử lý QC override nhãn (Đạt / Lỗi)
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['override_status'])) {
             $newStatus = $_POST['override_status'];
@@ -319,6 +354,7 @@ class InspectionController
         }
 
         $history = $this->historyModel->getByInspectionId($id);
+        $normalizedDefects = $this->productModel->getNormalizedDefects($id);
         $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
 
         require __DIR__ . '/../../templates/inspection/detail.php';

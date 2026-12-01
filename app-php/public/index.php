@@ -48,6 +48,11 @@ try {
             $controller->logout();
             break;
 
+        case 'dashboard':
+            $controller = new InspectionController();
+            $controller->dashboard();
+            break;
+
         case 'inspection':
             $controller = new InspectionController();
             $controller->index();

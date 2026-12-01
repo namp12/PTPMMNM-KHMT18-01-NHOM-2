@@ -153,7 +153,7 @@ class ProductModel
     }
 
     /**
-     * Cập nhật kết quả suy luận từ dịch vụ Python AI
+     * Cập nhật kết quả suy luận từ dịch vụ Python AI và đồng bộ chi tiết vào inspection_defects
      */
     public function updateAiResult(
         int $id,
@@ -163,7 +163,9 @@ class ProductModel
         ?float $confidence,
         ?string $defectDetailsJson,
         ?string $resultImage,
-        ?string $modelVersion = null
+        ?string $modelVersion = null,
+        ?float $processingTimeMs = null,
+        ?array $defectsList = null
     ): bool {
         $stmt = $this->db->prepare("
             UPDATE inspections 
@@ -178,7 +180,7 @@ class ProductModel
             WHERE id = :id
         ");
 
-        return $stmt->execute([
+        $ok = $stmt->execute([
             ':id'               => $id,
             ':ai_status'        => $aiStatus,
             ':final_status'     => $finalStatus,
@@ -188,6 +190,44 @@ class ProductModel
             ':result_image'     => $resultImage,
             ':model_version'    => $modelVersion
         ]);
+
+        // Đồng bộ cột mở rộng & bảng inspection_defects nếu DB đã chạy migration 002
+        if ($ok) {
+            try {
+                if ($processingTimeMs !== null) {
+                    $extStmt = $this->db->prepare("UPDATE inspections SET processing_time_ms = :pt WHERE id = :id");
+                    $extStmt->execute([':pt' => $processingTimeMs, ':id' => $id]);
+                }
+                if (is_array($defectsList)) {
+                    $this->db->prepare("DELETE FROM inspection_defects WHERE inspection_id = :id")->execute([':id' => $id]);
+                    $insDefect = $this->db->prepare("
+                        INSERT INTO inspection_defects
+                        (inspection_id, defect_code, confidence, bbox_x1, bbox_y1, bbox_x2, bbox_y2, severity)
+                        VALUES
+                        (:inspection_id, :defect_code, :confidence, :x1, :y1, :x2, :y2, :severity)
+                    ");
+                    foreach ($defectsList as $d) {
+                        $box = $d['box'] ?? [];
+                        $conf = (float)($d['confidence'] ?? 0);
+                        $severity = $conf >= 0.85 ? 'HIGH' : ($conf >= 0.65 ? 'MEDIUM' : 'LOW');
+                        $insDefect->execute([
+                            ':inspection_id' => $id,
+                            ':defect_code'   => $d['defect_type'] ?? 'unknown',
+                            ':confidence'    => $conf,
+                            ':x1'            => (int)($box['x1'] ?? 0),
+                            ':y1'            => (int)($box['y1'] ?? 0),
+                            ':x2'            => (int)($box['x2'] ?? 0),
+                            ':y2'            => (int)($box['y2'] ?? 0),
+                            ':severity'      => $severity,
+                        ]);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Bỏ qua nếu môi trường chỉ cài schema cơ bản 001
+            }
+        }
+
+        return $ok;
     }
 
     /**
@@ -213,7 +253,7 @@ class ProductModel
     }
 
     /**
-     * Thống kê tổng số lượng theo trạng thái kiểm định
+     * Thống kê tổng số lượng theo trạng thái kiểm định & độ trễ trung bình
      */
     public function getDashboardStats(): array
     {
@@ -226,11 +266,107 @@ class ProductModel
             FROM inspections
         ");
         $res = $stmt->fetch();
+        $total = (int)($res['total'] ?? 0);
+        $ok = (int)($res['ok_count'] ?? 0);
+
+        $avgLatency = null;
+        try {
+            $latStmt = $this->db->query("SELECT ROUND(AVG(processing_time_ms), 2) FROM inspections WHERE processing_time_ms IS NOT NULL");
+            $val = $latStmt->fetchColumn();
+            $avgLatency = $val !== false && $val !== null ? (float)$val : null;
+        } catch (\Throwable $e) {
+            $avgLatency = null;
+        }
+
         return [
-            'total'        => (int)($res['total'] ?? 0),
-            'ok_count'     => (int)($res['ok_count'] ?? 0),
-            'defect_count' => (int)($res['defect_count'] ?? 0),
-            'pending_count'=> (int)($res['pending_count'] ?? 0),
+            'total'          => $total,
+            'ok_count'       => $ok,
+            'defect_count'   => (int)($res['defect_count'] ?? 0),
+            'pending_count'  => (int)($res['pending_count'] ?? 0),
+            'pass_rate'      => $total > 0 ? round(($ok / $total) * 100, 1) : 0.0,
+            'avg_latency_ms' => $avgLatency,
         ];
+    }
+
+    /**
+     * Thống kê chất lượng theo từng lô sản xuất (từ View v_batch_quality_summary)
+     */
+    public function getBatchQualitySummary(): array
+    {
+        try {
+            $stmt = $this->db->query("SELECT * FROM v_batch_quality_summary ORDER BY batch_no ASC");
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            $stmt = $this->db->query("
+                SELECT
+                    COALESCE(batch_no, 'UNASSIGNED') AS batch_no,
+                    NULL AS material_type,
+                    NULL AS production_line,
+                    NULL AS batch_status,
+                    COUNT(*) AS total_inspected,
+                    SUM(CASE WHEN final_status = 'OK' THEN 1 ELSE 0 END) AS ok_count,
+                    SUM(CASE WHEN final_status = 'DEFECT' THEN 1 ELSE 0 END) AS defect_count,
+                    SUM(CASE WHEN final_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count,
+                    ROUND(100.0 * SUM(CASE WHEN final_status = 'OK' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 2) AS pass_rate_pct,
+                    COALESCE(SUM(defect_count), 0) AS total_defects
+                FROM inspections
+                GROUP BY COALESCE(batch_no, 'UNASSIGNED')
+            ");
+            return $stmt->fetchAll();
+        }
+    }
+
+    /**
+     * Thống kê tần suất 6 loại khuyết tật (từ View v_defect_type_statistics)
+     */
+    public function getDefectTypeStatistics(): array
+    {
+        try {
+            $stmt = $this->db->query("SELECT * FROM v_defect_type_statistics ORDER BY occurrence_count DESC");
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Lấy danh sách vùng khuyết tật chi tiết từ bảng chuẩn hóa inspection_defects
+     */
+    public function getNormalizedDefects(int $inspectionId): array
+    {
+        try {
+            $stmt = $this->db->prepare("
+                SELECT d.*, dc.display_name_vi, dc.recommended_action
+                FROM inspection_defects d
+                LEFT JOIN defect_catalog dc ON d.defect_code = dc.code
+                WHERE d.inspection_id = :inspection_id
+                ORDER BY d.confidence DESC
+            ");
+            $stmt->execute([':inspection_id' => $inspectionId]);
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Đánh dấu / bỏ đánh dấu một vùng lỗi là dương tính giả (False Positive)
+     */
+    public function toggleDefectFalsePositive(int $defectId, int $inspectionId, bool $isFalsePositive): bool
+    {
+        try {
+            $stmt = $this->db->prepare("
+                UPDATE inspection_defects
+                SET is_false_positive = :fp
+                WHERE id = :id AND inspection_id = :inspection_id
+            ");
+            return $stmt->execute([
+                ':fp'            => $isFalsePositive ? 1 : 0,
+                ':id'            => $defectId,
+                ':inspection_id' => $inspectionId,
+            ]);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 }

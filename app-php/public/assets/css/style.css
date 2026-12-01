@@ -1,4 +1,8 @@
 /* Giao diện hệ thống kiểm định lỗi bề mặt */
+[x-cloak] {
+    display: none !important;
+}
+
 :root {
     --brand-primary: #0d6efd;
     --brand-dark: #1e293b;

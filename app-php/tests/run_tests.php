@@ -40,13 +40,16 @@ foreach ($classes as $cls) {
     }
 }
 
-// Kiểm tra hàm tránh trùng bản ghi PENDING và retry có tồn tại
+// Kiểm tra hàm tránh trùng bản ghi PENDING, retry và analytics dashboard có tồn tại
 if (method_exists(ProductModel::class, 'findPendingByProductCode')
-    && method_exists(App\Controllers\InspectionController::class, 'retry')) {
-    echo "[PASS] Pending deduplication & Retry AI handler exist.\n";
+    && method_exists(ProductModel::class, 'getBatchQualitySummary')
+    && method_exists(ProductModel::class, 'getDefectTypeStatistics')
+    && method_exists(App\Controllers\InspectionController::class, 'retry')
+    && method_exists(App\Controllers\InspectionController::class, 'dashboard')) {
+    echo "[PASS] Pending deduplication, Retry AI & Dashboard analytics methods exist.\n";
     $passed++;
 } else {
-    echo "[FAIL] Missing findPendingByProductCode or retry method.\n";
+    echo "[FAIL] Missing expected model or controller methods.\n";
     $failed++;
 }
 

@@ -1,6 +1,7 @@
 <?php
 $pageTitle = "Chi tiết kiểm định #" . $inspection['id'];
 ob_start();
+$normalizedDefects = $normalizedDefects ?? [];
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -94,37 +95,65 @@ ob_start();
     </div>
 <?php endif; ?>
 
-<!-- Hiển thị song song ảnh gốc & ảnh đã khoanh vùng lỗi -->
-<div class="row g-4 mb-4">
-    <div class="col-md-6">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-image me-1 text-secondary"></i> Ảnh bề mặt gốc (Original)</span>
-                <a href="<?= htmlspecialchars($inspection['original_image']) ?>" target="_blank" class="btn btn-sm btn-outline-secondary py-0">Phóng to</a>
+<!-- Bộ xem ảnh tương tác bằng Alpine.js (Chế độ xem + Zoom 100%-250%) -->
+<div x-data="{ viewMode: 'both', zoom: 100 }" class="mb-4">
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn" :class="viewMode === 'both' ? 'btn-primary' : 'btn-outline-secondary'" @click="viewMode = 'both'">
+                    <i class="bi bi-layout-split me-1"></i> Song song
+                </button>
+                <button type="button" class="btn" :class="viewMode === 'original' ? 'btn-primary' : 'btn-outline-secondary'" @click="viewMode = 'original'">
+                    Ảnh gốc
+                </button>
+                <button type="button" class="btn" :class="viewMode === 'result' ? 'btn-primary' : 'btn-outline-secondary'" @click="viewMode = 'result'">
+                    Ảnh khoanh lỗi AI
+                </button>
             </div>
-            <div class="card-body p-2 comparison-box d-flex align-items-center justify-content-center">
-                <img src="<?= htmlspecialchars($inspection['original_image']) ?>" alt="Original Surface">
+            <div class="d-flex align-items-center gap-2 small">
+                <span class="text-muted fw-semibold"><i class="bi bi-zoom-in"></i> Thu phóng:</span>
+                <input type="range" class="form-range" style="width: 130px;" min="100" max="250" step="25" x-model="zoom">
+                <span class="badge bg-dark" x-text="zoom + '%'"></span>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0" @click="zoom = 100" x-show="zoom > 100" x-cloak>Đặt lại</button>
             </div>
         </div>
     </div>
 
-    <div class="col-md-6">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-bounding-box me-1 text-danger"></i> Ảnh khoanh vùng AI (YOLOv8)</span>
-                <?php if (!empty($inspection['result_image'])): ?>
-                    <a href="<?= htmlspecialchars($inspection['result_image']) ?>" target="_blank" class="btn btn-sm btn-outline-danger py-0">Phóng to</a>
-                <?php endif; ?>
+    <div class="row g-4">
+        <div :class="viewMode === 'both' ? 'col-md-6' : 'col-12'" x-show="viewMode === 'both' || viewMode === 'original'">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-image me-1 text-secondary"></i> Ảnh bề mặt gốc (Original)</span>
+                    <a href="<?= htmlspecialchars($inspection['original_image']) ?>" target="_blank" class="btn btn-sm btn-outline-secondary py-0">Mở tab mới</a>
+                </div>
+                <div class="card-body p-2 comparison-box d-flex align-items-center justify-content-center" style="overflow: auto;">
+                    <img src="<?= htmlspecialchars($inspection['original_image']) ?>"
+                         alt="Original Surface"
+                         :style="'transform: scale(' + (zoom / 100) + '); transform-origin: center; transition: transform 0.15s ease;'">
+                </div>
             </div>
-            <div class="card-body p-2 comparison-box d-flex align-items-center justify-content-center">
-                <?php if (!empty($inspection['result_image'])): ?>
-                    <img src="<?= htmlspecialchars($inspection['result_image']) ?>" alt="AI Result Surface">
-                <?php else: ?>
-                    <div class="text-white-50 p-5 text-center">
-                        <i class="bi bi-image-alt fs-1 d-block mb-2"></i>
-                        Chưa có ảnh kết quả khoanh vùng từ AI (Trạng thái: Chưa chấm).
-                    </div>
-                <?php endif; ?>
+        </div>
+
+        <div :class="viewMode === 'both' ? 'col-md-6' : 'col-12'" x-show="viewMode === 'both' || viewMode === 'result'">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-bounding-box me-1 text-danger"></i> Ảnh khoanh vùng AI (YOLOv8)</span>
+                    <?php if (!empty($inspection['result_image'])): ?>
+                        <a href="<?= htmlspecialchars($inspection['result_image']) ?>" target="_blank" class="btn btn-sm btn-outline-danger py-0">Mở tab mới</a>
+                    <?php endif; ?>
+                </div>
+                <div class="card-body p-2 comparison-box d-flex align-items-center justify-content-center" style="overflow: auto;">
+                    <?php if (!empty($inspection['result_image'])): ?>
+                        <img src="<?= htmlspecialchars($inspection['result_image']) ?>"
+                             alt="AI Result Surface"
+                             :style="'transform: scale(' + (zoom / 100) + '); transform-origin: center; transition: transform 0.15s ease;'">
+                    <?php else: ?>
+                        <div class="text-white-50 p-5 text-center">
+                            <i class="bi bi-image-alt fs-1 d-block mb-2"></i>
+                            Chưa có ảnh kết quả khoanh vùng từ AI (Trạng thái: Chưa chấm).
+                        </div>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
     </div>
@@ -164,15 +193,55 @@ ob_start();
                     </div>
                     <div class="col-3">
                         <div class="p-2 bg-light rounded">
-                            <div class="text-muted small">Model Version</div>
-                            <div class="fw-bold small text-truncate" title="<?= htmlspecialchars($inspection['model_version'] ?? 'N/A') ?>">
-                                <?= htmlspecialchars($inspection['model_version'] ?? 'N/A') ?>
+                            <div class="text-muted small">Thời gian xử lý</div>
+                            <div class="fw-bold fs-6">
+                                <?= isset($inspection['processing_time_ms']) && $inspection['processing_time_ms'] !== null ? number_format((float)$inspection['processing_time_ms'], 1) . ' ms' : '--' ?>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <?php if (!empty($defects)): ?>
+                <?php if (!empty($normalizedDefects)): ?>
+                    <h6 class="fw-bold small text-uppercase text-muted mb-2">Chi tiết vùng lỗi (chuẩn hóa CSDL):</h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Loại lỗi</th>
+                                    <th>Độ tin cậy</th>
+                                    <th>Tọa độ &amp; Diện tích</th>
+                                    <th class="text-end">Dương tính giả</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($normalizedDefects as $nd): ?>
+                                    <tr class="<?= !empty($nd['is_false_positive']) ? 'table-secondary text-muted' : '' ?>">
+                                        <td>
+                                            <span class="badge bg-danger-subtle text-danger fw-semibold"><?= htmlspecialchars($nd['defect_code']) ?></span>
+                                            <?php if (!empty($nd['display_name_vi'])): ?>
+                                                <div class="small text-muted"><?= htmlspecialchars($nd['display_name_vi']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="fw-semibold"><?= number_format((float)$nd['confidence'] * 100, 1) ?>%</td>
+                                        <td class="font-monospace small">
+                                            [<?= (int)$nd['bbox_x1'] ?>, <?= (int)$nd['bbox_y1'] ?>, <?= (int)$nd['bbox_x2'] ?>, <?= (int)$nd['bbox_y2'] ?>]
+                                            <div class="text-muted"><?= number_format((int)$nd['area_px']) ?> px²</div>
+                                        </td>
+                                        <td class="text-end">
+                                            <form method="POST" action="index.php?page=inspection_detail&id=<?= $inspection['id'] ?>" class="d-inline">
+                                                <input type="hidden" name="toggle_fp_defect_id" value="<?= (int)$nd['id'] ?>">
+                                                <input type="hidden" name="new_fp_state" value="<?= !empty($nd['is_false_positive']) ? '0' : '1' ?>">
+                                                <button type="submit" class="btn btn-sm <?= !empty($nd['is_false_positive']) ? 'btn-secondary' : 'btn-outline-warning text-dark' ?>">
+                                                    <?= !empty($nd['is_false_positive']) ? 'Đã đánh dấu giả' : 'Đánh dấu giả' ?>
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php elseif (!empty($defects)): ?>
                     <h6 class="fw-bold small text-uppercase text-muted mb-2">Danh sách vùng lỗi đã khoanh:</h6>
                     <div class="table-responsive">
                         <table class="table table-sm table-bordered mb-0">
@@ -220,7 +289,7 @@ ob_start();
         <!-- Lịch sử kiểm định (Audit Logs) -->
         <div class="card shadow-sm border-0">
             <div class="card-header bg-white fw-bold py-3">
-                <i class="bi bi-clock-history text-secondary me-1"></i> Lịch sử chấm điểm & Chỉnh sửa nhãn
+                <i class="bi bi-clock-history text-secondary me-1"></i> Lịch sử chấm điểm &amp; Chỉnh sửa nhãn
             </div>
             <div class="card-body">
                 <?php if (empty($history)): ?>

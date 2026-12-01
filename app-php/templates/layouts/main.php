@@ -13,6 +13,9 @@ $currentUser = \App\Controllers\AuthController::checkAuth();
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css">
     <!-- Custom CSS -->
     <link rel="stylesheet" href="assets/css/style.css">
+    <!-- Chart.js & Alpine.js (CDN - không cần build step) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>
 <body>
     <!-- Top Navbar -->
@@ -32,7 +35,12 @@ $currentUser = \App\Controllers\AuthController::checkAuth();
                 <?php if ($currentUser): ?>
                     <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
                         <li class="nav-item">
-                            <a class="nav-link <?= ($_GET['page'] ?? '') === 'inspection' ? 'active fw-bold' : '' ?>" href="index.php?page=inspection">
+                            <a class="nav-link <?= ($_GET['page'] ?? '') === 'dashboard' ? 'active fw-bold' : '' ?>" href="index.php?page=dashboard">
+                                <i class="bi bi-bar-chart-line-fill me-1"></i> Dashboard QC
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link <?= ($_GET['page'] ?? 'inspection') === 'inspection' ? 'active fw-bold' : '' ?>" href="index.php?page=inspection">
                                 <i class="bi bi-grid-3x3-gap me-1"></i> Danh sách kiểm định
                             </a>
                         </li>

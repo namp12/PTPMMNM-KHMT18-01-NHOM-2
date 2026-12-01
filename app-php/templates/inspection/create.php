@@ -28,11 +28,28 @@ $oldInput = $oldInput ?? [
     </div>
 <?php endif; ?>
 
-<div class="row g-4">
+<div class="row g-4"
+     x-data="{
+        threshold: '<?= htmlspecialchars($oldInput['confidence_threshold']) ?>',
+        fileName: '',
+        fileSizeKb: 0,
+        submitting: false,
+        handleFile(e) {
+            const f = e.target.files[0];
+            if (f) {
+                this.fileName = f.name;
+                this.fileSizeKb = Math.round(f.size / 1024);
+            }
+        }
+     }">
     <div class="col-lg-8">
         <div class="card shadow-sm border-0">
             <div class="card-body p-4">
-                <form method="POST" action="index.php?page=inspection_create" enctype="multipart/form-data" novalidate>
+                <form method="POST"
+                      action="index.php?page=inspection_create"
+                      enctype="multipart/form-data"
+                      novalidate
+                      @submit="submitting = true">
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label for="product_code" class="form-label fw-semibold">Mã sản phẩm <span class="text-danger">*</span></label>
@@ -54,7 +71,7 @@ $oldInput = $oldInput ?? [
                                    id="batch_no"
                                    name="batch_no"
                                    value="<?= htmlspecialchars($oldInput['batch_no']) ?>"
-                                   placeholder="VD: BATCH-A01">
+                                   placeholder="VD: BATCH-2026-A1">
                         </div>
                     </div>
 
@@ -66,8 +83,21 @@ $oldInput = $oldInput ?? [
                             <i class="bi bi-image fs-1 text-primary d-block mb-2"></i>
                             <div class="fw-semibold">Kéo thả ảnh vào đây hoặc nhấn để chọn tệp</div>
                             <div class="text-muted small">Hỗ trợ định dạng: JPG, JPEG, PNG, BMP</div>
-                            <input type="file" id="surface_image" name="surface_image" class="d-none" accept=".jpg,.jpeg,.png,.bmp" required>
-                            
+                            <input type="file"
+                                   id="surface_image"
+                                   name="surface_image"
+                                   class="d-none"
+                                   accept=".jpg,.jpeg,.png,.bmp"
+                                   @change="handleFile($event)"
+                                   required>
+
+                            <template x-if="fileName">
+                                <div class="mt-2 badge bg-primary-subtle text-primary px-3 py-2" x-cloak>
+                                    <i class="bi bi-file-earmark-image me-1"></i>
+                                    <span x-text="fileName"></span> (<span x-text="fileSizeKb"></span> KB)
+                                </div>
+                            </template>
+
                             <div id="previewContainer" class="preview-image-container">
                                 <img id="imagePreview" src="#" alt="Xem trước ảnh" class="img-fluid rounded border shadow-sm" style="max-height: 220px;">
                             </div>
@@ -79,7 +109,9 @@ $oldInput = $oldInput ?? [
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label for="confidence_threshold" class="form-label fw-semibold">Ngưỡng tin cậy AI (Confidence)</label>
+                            <label for="confidence_threshold" class="form-label fw-semibold">
+                                Ngưỡng tin cậy AI: <span class="badge bg-secondary" x-text="Number(threshold || 0.45).toFixed(2)"></span>
+                            </label>
                             <input type="number"
                                    step="0.05"
                                    min="0.05"
@@ -87,7 +119,11 @@ $oldInput = $oldInput ?? [
                                    class="form-control <?= isset($fieldErrors['confidence_threshold']) ? 'is-invalid' : '' ?>"
                                    id="confidence_threshold"
                                    name="confidence_threshold"
+                                   x-model="threshold"
                                    value="<?= htmlspecialchars($oldInput['confidence_threshold']) ?>">
+                            <div class="text-danger small mt-1" x-show="Number(threshold) < 0.05 || Number(threshold) > 0.99" x-cloak>
+                                Ngưỡng hợp lệ phải nằm trong khoảng 0.05 – 0.99.
+                            </div>
                             <?php if (isset($fieldErrors['confidence_threshold'])): ?>
                                 <div class="invalid-feedback"><?= htmlspecialchars($fieldErrors['confidence_threshold']) ?></div>
                             <?php else: ?>
@@ -110,8 +146,11 @@ $oldInput = $oldInput ?? [
 
                     <div class="d-grid gap-2 d-md-flex justify-content-md-end">
                         <a href="index.php?page=inspection" class="btn btn-light px-4">Hủy bỏ</a>
-                        <button type="submit" class="btn btn-primary px-4 fw-semibold">
-                            <i class="bi bi-cpu me-1"></i> Gửi AI phân tích & Lưu kết quả
+                        <button type="submit" class="btn btn-primary px-4 fw-semibold" :disabled="submitting">
+                            <span x-show="!submitting"><i class="bi bi-cpu me-1"></i> Gửi AI phân tích &amp; Lưu kết quả</span>
+                            <span x-show="submitting" x-cloak>
+                                <span class="spinner-border spinner-border-sm me-1"></span> Đang gửi ảnh sang FastAPI AI...
+                            </span>
                         </button>
                     </div>
                 </form>
