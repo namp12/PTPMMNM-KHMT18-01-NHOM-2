@@ -32,6 +32,9 @@ $normalizedDefects = $normalizedDefects ?? [];
                 </button>
             </form>
         <?php endif; ?>
+        <a href="index.php?page=inspection_print&id=<?= (int)$inspection['id'] ?>" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-printer me-1"></i> In phiếu / PDF
+        </a>
         <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left"></i> Danh sách kiểm định
         </a>
@@ -98,14 +101,19 @@ $normalizedDefects = $normalizedDefects ?? [];
     </div>
 <?php endif; ?>
 
-<!-- Bộ xem ảnh tương tác bằng Alpine.js (Chế độ xem + Zoom 100%-250%) -->
-<div x-data="{ viewMode: 'both', zoom: 100 }" class="mb-4">
+<!-- Bộ xem ảnh tương tác bằng Alpine.js (Song song / Trượt so sánh / Zoom 100%-250%) -->
+<div x-data="{ viewMode: 'both', zoom: 100, split: 50 }" class="mb-4">
     <div class="card shadow-sm border-0 mb-3">
         <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="btn-group btn-group-sm" role="group">
                 <button type="button" class="btn" :class="viewMode === 'both' ? 'btn-primary' : 'btn-outline-secondary'" @click="viewMode = 'both'">
                     <i class="bi bi-layout-split me-1"></i> Song song
                 </button>
+                <?php if (!empty($inspection['result_image'])): ?>
+                    <button type="button" class="btn" :class="viewMode === 'slider' ? 'btn-primary' : 'btn-outline-secondary'" @click="viewMode = 'slider'">
+                        <i class="bi bi-sliders2 me-1"></i> Kéo so sánh
+                    </button>
+                <?php endif; ?>
                 <button type="button" class="btn" :class="viewMode === 'original' ? 'btn-primary' : 'btn-outline-secondary'" @click="viewMode = 'original'">
                     Ảnh gốc
                 </button>
@@ -113,16 +121,38 @@ $normalizedDefects = $normalizedDefects ?? [];
                     Ảnh khoanh lỗi AI
                 </button>
             </div>
-            <div class="d-flex align-items-center gap-2 small">
+            <div class="d-flex align-items-center gap-2 small" x-show="viewMode !== 'slider'">
                 <span class="text-muted fw-semibold"><i class="bi bi-zoom-in"></i> Thu phóng:</span>
                 <input type="range" class="form-range" style="width: 130px;" min="100" max="250" step="25" x-model="zoom">
                 <span class="badge bg-dark" x-text="zoom + '%'"></span>
                 <button type="button" class="btn btn-outline-secondary btn-sm py-0" @click="zoom = 100" x-show="zoom > 100" x-cloak>Đặt lại</button>
             </div>
+            <div class="d-flex align-items-center gap-2 small" x-show="viewMode === 'slider'" x-cloak>
+                <span class="text-muted fw-semibold">Thanh kéo Gốc / AI:</span>
+                <input type="range" class="form-range" style="width: 160px;" min="0" max="100" x-model="split">
+                <span class="badge bg-info text-dark" x-text="split + '%'"></span>
+            </div>
         </div>
     </div>
 
-    <div class="row g-4">
+    <!-- Chế độ Kéo thanh trượt Before / After -->
+    <?php if (!empty($inspection['result_image'])): ?>
+        <div x-show="viewMode === 'slider'" x-cloak class="card shadow-sm border-0 p-3">
+            <div class="ba-container">
+                <img src="<?= htmlspecialchars($inspection['result_image']) ?>" alt="AI Result Surface">
+                <div class="ba-overlay" :style="'clip-path: inset(0 ' + (100 - split) + '% 0 0);'">
+                    <img src="<?= htmlspecialchars($inspection['original_image']) ?>" alt="Original Surface">
+                </div>
+                <div class="ba-divider" :style="'left: ' + split + '%;'"></div>
+            </div>
+            <div class="d-flex justify-content-between small text-muted mt-2">
+                <span><i class="bi bi-arrow-left"></i> Bên trái: Ảnh gốc</span>
+                <span>Bên phải: Ảnh khoanh vùng AI <i class="bi bi-arrow-right"></i></span>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <div class="row g-4" x-show="viewMode !== 'slider'">
         <div :class="viewMode === 'both' ? 'col-md-6' : 'col-12'" x-show="viewMode === 'both' || viewMode === 'original'">
             <div class="card shadow-sm border-0 h-100">
                 <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">

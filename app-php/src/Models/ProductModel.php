@@ -330,6 +330,49 @@ class ProductModel
     }
 
     /**
+     * Thống kê xu hướng kiểm định theo ngày (gọi SP sp_get_daily_qc_report hoặc fallback SQL)
+     */
+    public function getDailyTrend(int $days = 14): array
+    {
+        $fromDate = date('Y-m-d', strtotime("-{$days} days"));
+        $toDate = date('Y-m-d');
+        try {
+            $stmt = $this->db->prepare("CALL sp_get_daily_qc_report(:from_date, :to_date)");
+            $stmt->execute([':from_date' => $fromDate, ':to_date' => $toDate]);
+            $rows = $stmt->fetchAll();
+            $stmt->closeCursor();
+            return array_reverse($rows);
+        } catch (\Throwable $e) {
+            $stmt = $this->db->prepare("
+                SELECT DATE(created_at) AS inspection_date,
+                       COUNT(*) AS total_scanned,
+                       SUM(CASE WHEN final_status = 'OK' THEN 1 ELSE 0 END) AS passed_count,
+                       SUM(CASE WHEN final_status = 'DEFECT' THEN 1 ELSE 0 END) AS failed_count,
+                       SUM(CASE WHEN final_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count
+                FROM inspections
+                WHERE DATE(created_at) BETWEEN :from_date AND :to_date
+                GROUP BY DATE(created_at)
+                ORDER BY inspection_date ASC
+            ");
+            $stmt->execute([':from_date' => $fromDate, ':to_date' => $toDate]);
+            return $stmt->fetchAll();
+        }
+    }
+
+    /**
+     * Thống kê hiệu suất nhân viên QC (từ View v_qc_operator_performance)
+     */
+    public function getOperatorPerformance(): array
+    {
+        try {
+            $stmt = $this->db->query("SELECT * FROM v_qc_operator_performance ORDER BY uploaded_count DESC");
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
      * Lấy danh sách vùng khuyết tật chi tiết từ bảng chuẩn hóa inspection_defects
      */
     public function getNormalizedDefects(int $inspectionId): array

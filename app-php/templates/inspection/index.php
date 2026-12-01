@@ -3,15 +3,33 @@ $pageTitle = "Danh sách kiểm định bề mặt";
 ob_start();
 ?>
 
+<div x-data="{
+        previewOpen: false,
+        previewCode: '',
+        previewStatus: '',
+        previewOrig: '',
+        previewRes: '',
+        previewId: 0,
+        openPreview(item) {
+            this.previewId = item.id;
+            this.previewCode = item.product_code;
+            this.previewStatus = item.final_status;
+            this.previewOrig = item.original_image;
+            this.previewRes = item.result_image || '';
+            this.previewOpen = true;
+        }
+     }">
+
 <!-- Thống kê tổng quan -->
 <div class="row g-3 mb-4">
     <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card shadow-sm border-0 border-start border-primary border-4">
+        <div class="card stat-card shadow-sm border-0 border-start border-primary border-4 h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
                         <div class="text-muted small fw-semibold">TỔNG SỐ ĐÃ QUÉT</div>
                         <h3 class="fw-bold mb-0 text-dark"><?= number_format($stats['total']) ?></h3>
+                        <span class="small text-muted">Tỷ lệ đạt: <strong><?= number_format($stats['pass_rate'] ?? 0, 1) ?>%</strong></span>
                     </div>
                     <div class="bg-primary bg-opacity-10 text-primary p-3 rounded-circle">
                         <i class="bi bi-camera-fill fs-4"></i>
@@ -21,7 +39,7 @@ ob_start();
         </div>
     </div>
     <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card shadow-sm border-0 border-start border-success border-4">
+        <div class="card stat-card shadow-sm border-0 border-start border-success border-4 h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
@@ -36,7 +54,7 @@ ob_start();
         </div>
     </div>
     <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card shadow-sm border-0 border-start border-danger border-4">
+        <div class="card stat-card shadow-sm border-0 border-start border-danger border-4 h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
@@ -51,12 +69,12 @@ ob_start();
         </div>
     </div>
     <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card shadow-sm border-0 border-start border-warning border-4">
+        <div class="card stat-card shadow-sm border-0 border-start border-warning border-4 h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
-                        <div class="text-muted small fw-semibold">CHỜ XỬ LÝ (PENDING)</div>
-                        <h3 class="fw-bold mb-0 text-warning"><?= number_format($stats['pending_count']) ?></h3>
+                        <div class="text-muted small fw-semibold">CHƯA CHẤM (PENDING)</div>
+                        <h3 class="fw-bold mb-0 text-warning-emphasis"><?= number_format($stats['pending_count']) ?></h3>
                     </div>
                     <div class="bg-warning bg-opacity-10 text-warning p-3 rounded-circle">
                         <i class="bi bi-hourglass-split fs-4"></i>
@@ -67,41 +85,53 @@ ob_start();
     </div>
 </div>
 
-<!-- Thanh công cụ lọc và tìm kiếm -->
+<!-- Thanh công cụ lọc nhanh & tìm kiếm -->
 <div class="card shadow-sm border-0 mb-4">
     <div class="card-body">
-        <form method="GET" action="index.php" class="row g-2 align-items-center">
-            <input type="hidden" name="page" value="inspection">
-            
-            <div class="col-md-4">
-                <div class="input-group">
-                    <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                    <input type="text" name="keyword" class="form-control" placeholder="Tìm theo mã sản phẩm, số lô..." value="<?= htmlspecialchars($keyword) ?>">
-                </div>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div class="btn-group btn-group-sm" role="group">
+                <a href="index.php?page=inspection<?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>"
+                   class="btn <?= empty($status) ? 'btn-dark' : 'btn-outline-secondary' ?>">Tất cả (<?= $stats['total'] ?>)</a>
+                <a href="index.php?page=inspection&status=OK<?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>"
+                   class="btn <?= ($status === 'OK') ? 'btn-success' : 'btn-outline-success' ?>">Đạt (<?= $stats['ok_count'] ?>)</a>
+                <a href="index.php?page=inspection&status=DEFECT<?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>"
+                   class="btn <?= ($status === 'DEFECT') ? 'btn-danger' : 'btn-outline-danger' ?>">Có lỗi (<?= $stats['defect_count'] ?>)</a>
+                <a href="index.php?page=inspection&status=PENDING<?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>"
+                   class="btn <?= ($status === 'PENDING') ? 'btn-warning text-dark' : 'btn-outline-warning text-dark' ?>">Chưa chấm (<?= $stats['pending_count'] ?>)</a>
             </div>
 
-            <div class="col-md-3">
-                <select name="status" class="form-select" onchange="this.form.submit()">
-                    <option value="">-- Tất cả trạng thái --</option>
-                    <option value="OK" <?= ($status === 'OK') ? 'selected' : '' ?>>Đạt chuẩn (OK)</option>
-                    <option value="DEFECT" <?= ($status === 'DEFECT') ? 'selected' : '' ?>>Khuyết tật (DEFECT)</option>
-                    <option value="PENDING" <?= ($status === 'PENDING') ? 'selected' : '' ?>>Chưa chấm (PENDING)</option>
-                </select>
-            </div>
-
-            <div class="col-md-2">
-                <button type="submit" class="btn btn-outline-primary w-100">
-                    <i class="bi bi-filter"></i> Lọc dữ liệu
-                </button>
-            </div>
-
-            <div class="col-md-3 text-md-end">
-                <a href="index.php?page=inspection_create" class="btn btn-primary me-1">
+            <div class="d-flex gap-2">
+                <a href="index.php?page=inspection_create" class="btn btn-primary btn-sm">
                     <i class="bi bi-plus-lg"></i> Quét ảnh mới
                 </a>
-                <a href="index.php?page=export_csv<?= $status ? '&status='.$status : '' ?><?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>" class="btn btn-outline-success">
+                <a href="index.php?page=inspection_batch" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-images"></i> Hàng loạt
+                </a>
+                <a href="index.php?page=export_csv<?= $status ? '&status='.$status : '' ?><?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>" class="btn btn-outline-success btn-sm">
                     <i class="bi bi-download"></i> CSV
                 </a>
+            </div>
+        </div>
+
+        <form method="GET" action="index.php" class="row g-2 align-items-center">
+            <input type="hidden" name="page" value="inspection">
+            <?php if ($status): ?>
+                <input type="hidden" name="status" value="<?= htmlspecialchars($status) ?>">
+            <?php endif; ?>
+
+            <div class="col-md-9">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text" name="keyword" class="form-control" placeholder="Tìm theo mã sản phẩm, số lô hoặc ghi chú QC..." value="<?= htmlspecialchars($keyword) ?>">
+                </div>
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-outline-primary btn-sm flex-fill">
+                    <i class="bi bi-filter"></i> Tìm kiếm
+                </button>
+                <?php if ($keyword || $status): ?>
+                    <a href="index.php?page=inspection" class="btn btn-light btn-sm">Xóa lọc</a>
+                <?php endif; ?>
             </div>
         </form>
     </div>
@@ -121,7 +151,7 @@ ob_start();
                     <th>Số khuyết tật</th>
                     <th>Độ tin cậy</th>
                     <th>Thời gian</th>
-                    <th class="text-end" style="width: 140px;">Thao tác</th>
+                    <th class="text-end" style="width: 210px;">Thao tác</th>
                 </tr>
             </thead>
             <tbody>
@@ -134,22 +164,36 @@ ob_start();
                     </tr>
                 <?php else: ?>
                     <?php foreach ($inspections as $item): ?>
+                        <?php
+                            $thumbPath = !empty($item['result_image']) ? $item['result_image'] : $item['original_image'];
+                            $previewPayload = htmlspecialchars(json_encode([
+                                'id'             => (int)$item['id'],
+                                'product_code'   => $item['product_code'],
+                                'final_status'   => $item['final_status'],
+                                'original_image' => $item['original_image'],
+                                'result_image'   => $item['result_image'],
+                            ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                        ?>
                         <tr>
                             <td class="fw-bold text-muted">#<?= $item['id'] ?></td>
                             <td>
-                                <?php 
-                                    $thumbPath = !empty($item['result_image']) ? $item['result_image'] : $item['original_image'];
-                                ?>
-                                <a href="index.php?page=inspection_detail&id=<?= $item['id'] ?>">
-                                    <img src="<?= htmlspecialchars($thumbPath) ?>" 
-                                         alt="Ảnh bề mặt" 
-                                         class="rounded border" 
-                                         style="width: 80px; height: 50px; object-fit: cover;"
-                                         onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'80\' height=\'50\' fill=\'%23ccc\'><rect width=\'100%\' height=\'100%\'/></svg>'">
-                                </a>
+                                <button type="button"
+                                        class="btn p-0 border-0 position-relative"
+                                        title="Xem nhanh ảnh"
+                                        @click="openPreview(<?= $previewPayload ?>)">
+                                    <img src="<?= htmlspecialchars($thumbPath) ?>"
+                                         alt="Ảnh bề mặt"
+                                         class="rounded border shadow-sm"
+                                         style="width: 84px; height: 52px; object-fit: cover;"
+                                         onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'84\' height=\'52\' fill=\'%23e2e8f0\'><rect width=\'100%\' height=\'100%\'/></svg>'">
+                                </button>
                             </td>
                             <td>
-                                <div class="fw-bold text-dark"><?= htmlspecialchars($item['product_code']) ?></div>
+                                <div class="fw-bold text-dark">
+                                    <a href="index.php?page=inspection_detail&id=<?= $item['id'] ?>" class="text-decoration-none text-dark">
+                                        <?= htmlspecialchars($item['product_code']) ?>
+                                    </a>
+                                </div>
                                 <span class="text-muted small">Lô: <?= htmlspecialchars($item['batch_no'] ?? 'Không rõ') ?></span>
                             </td>
                             <td>
@@ -191,6 +235,12 @@ ob_start();
                                         </button>
                                     </form>
                                 <?php endif; ?>
+                                <button type="button"
+                                        class="btn btn-outline-primary btn-sm me-1"
+                                        title="Xem nhanh ảnh"
+                                        @click="openPreview(<?= $previewPayload ?>)">
+                                    <i class="bi bi-zoom-in"></i>
+                                </button>
                                 <a href="index.php?page=inspection_detail&id=<?= $item['id'] ?>" class="btn btn-outline-secondary btn-sm" title="Xem chi tiết & Chấm điểm">
                                     <i class="bi bi-eye"></i> Xem xét
                                 </a>
@@ -223,6 +273,55 @@ ob_start();
             </nav>
         </div>
     <?php endif; ?>
+</div>
+
+<!-- Quick Image Preview Modal (Alpine.js) -->
+<div x-show="previewOpen"
+     x-cloak
+     class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
+     style="background: rgba(15, 23, 42, 0.75); z-index: 1055;"
+     @keydown.escape.window="previewOpen = false"
+     @click.self="previewOpen = false">
+    <div class="card shadow-lg border-0 mx-3" style="max-width: 900px; width: 100%;">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+            <div>
+                <span class="fw-bold fs-6">Xem nhanh: <span class="text-primary" x-text="previewCode"></span></span>
+                <span class="badge ms-2"
+                      :class="previewStatus === 'OK' ? 'bg-success' : (previewStatus === 'DEFECT' ? 'bg-danger' : 'bg-warning text-dark')"
+                      x-text="previewStatus"></span>
+            </div>
+            <button type="button" class="btn-close" @click="previewOpen = false"></button>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="small fw-semibold text-muted mb-1">Ảnh gốc</div>
+                    <div class="comparison-box">
+                        <img :src="previewOrig" alt="Ảnh gốc">
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="small fw-semibold text-muted mb-1">Ảnh khoanh vùng AI</div>
+                    <div class="comparison-box d-flex align-items-center justify-content-center">
+                        <template x-if="previewRes">
+                            <img :src="previewRes" alt="Ảnh AI">
+                        </template>
+                        <template x-if="!previewRes">
+                            <span class="text-white-50 small p-4">Chưa có ảnh khoanh lỗi AI</span>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card-footer bg-white d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-light btn-sm" @click="previewOpen = false">Đóng</button>
+            <a :href="'index.php?page=inspection_detail&id=' + previewId" class="btn btn-primary btn-sm">
+                Mở trang chi tiết &amp; Chấm điểm &rarr;
+            </a>
+        </div>
+    </div>
+</div>
+
 </div>
 
 <?php
