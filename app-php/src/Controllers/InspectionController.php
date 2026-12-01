@@ -30,9 +30,153 @@ class InspectionController
         $stats = $this->productModel->getDashboardStats();
         $batchSummary = $this->productModel->getBatchQualitySummary();
         $defectStats = $this->productModel->getDefectTypeStatistics();
+        $dailyTrend = $this->productModel->getDailyTrend(14);
+        $operatorStats = $this->productModel->getOperatorPerformance();
         $recentInspections = $this->productModel->getAll(null, null, 1, 5);
 
         require __DIR__ . '/../../templates/inspection/dashboard.php';
+    }
+
+    /**
+     * Endpoint JSON kiểm tra trạng thái dịch vụ Python AI cho thanh trạng thái Navbar
+     */
+    public function aiHealth(): void
+    {
+        AuthController::requireAuth();
+        header('Content-Type: application/json; charset=UTF-8');
+        $health = $this->aiClient->checkHealth();
+        echo json_encode($health, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * Phiếu in / xuất PDF báo cáo kiểm định chất lượng sản phẩm
+     */
+    public function printReport(): void
+    {
+        AuthController::requireAuth();
+        $id = (int)($_GET['id'] ?? 0);
+        $inspection = $this->productModel->getById($id);
+        if (!$inspection) {
+            die('Không tìm thấy bản ghi kiểm định sản phẩm.');
+        }
+        $normalizedDefects = $this->productModel->getNormalizedDefects($id);
+        $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
+        $history = $this->historyModel->getByInspectionId($id);
+
+        require __DIR__ . '/../../templates/inspection/print.php';
+    }
+
+    /**
+     * Giao diện quét ảnh trực tiếp từ Camera / Webcam
+     */
+    public function camera(): void
+    {
+        AuthController::requireAuth();
+        $batchModel = new BatchModel();
+        $activeBatches = $batchModel->getActiveBatchCodes();
+
+        require __DIR__ . '/../../templates/inspection/camera.php';
+    }
+
+    /**
+     * Endpoint JSON nhận ảnh chụp từ Camera và trả kết quả AI tức thì
+     */
+    public function apiCameraScan(): void
+    {
+        $user = AuthController::requireAuth();
+        header('Content-Type: application/json; charset=UTF-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => 'Phương thức không được hỗ trợ.']);
+            exit;
+        }
+
+        if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Phiên làm việc không hợp lệ (CSRF). Vui lòng tải lại trang.']);
+            exit;
+        }
+
+        $productCode = trim($_POST['product_code'] ?? ('CAM-' . date('Ymd-His')));
+        $batchNo = trim($_POST['batch_no'] ?? '');
+        $confThreshold = isset($_POST['confidence_threshold']) && is_numeric($_POST['confidence_threshold'])
+            ? (float)$_POST['confidence_threshold']
+            : 0.45;
+        $enhanceContrast = isset($_POST['enhance_contrast']);
+
+        if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $productCode)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => 'Mã sản phẩm chỉ gồm chữ, số, dấu (- _ .) và dài tối đa 64 ký tự.']);
+            exit;
+        }
+
+        if ($confThreshold < 0.05 || $confThreshold > 0.99) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => 'Ngưỡng tin cậy phải từ 0.05 đến 0.99.']);
+            exit;
+        }
+
+        $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+        $uploadValidation = SecurityHelper::validateUploadedImage($_FILES['surface_image'] ?? [], $maxUploadBytes);
+        if (!$uploadValidation['valid']) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => $uploadValidation['error']]);
+            exit;
+        }
+
+        $uniqueName = 'cam_' . date('Ymd_His') . '_' . bin2hex(random_bytes(12)) . '.' . $uploadValidation['ext'];
+        $uploadDir = __DIR__ . '/../../public/storage/uploads/';
+        $resultsDir = __DIR__ . '/../../public/storage/results/';
+        if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
+
+        $targetUploadPath = $uploadDir . $uniqueName;
+        if (!move_uploaded_file($_FILES['surface_image']['tmp_name'], $targetUploadPath)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Không thể lưu ảnh chụp camera.']);
+            exit;
+        }
+
+        $inspectionId = $this->productModel->create([
+            'product_code'   => $productCode,
+            'batch_no'       => $batchNo ?: null,
+            'original_image' => 'storage/uploads/' . $uniqueName,
+            'operator_id'    => $user['id'],
+            'operator_note'  => 'Chụp trực tiếp từ Camera QC',
+        ]);
+
+        $this->historyModel->log($inspectionId, 'UPLOAD_IMAGE', null, 'PENDING', (int)$user['id'], 'Chụp ảnh trực tiếp từ Camera QC');
+
+        $outcome = $this->runAiAndPersist(
+            $inspectionId,
+            $targetUploadPath,
+            $productCode,
+            $confThreshold,
+            $enhanceContrast,
+            $resultsDir
+        );
+
+        $saved = $this->productModel->getById($inspectionId);
+        $defects = !empty($saved['defect_details']) ? json_decode($saved['defect_details'], true) : [];
+
+        echo json_encode([
+            'success'            => true,
+            'ai_online'          => $outcome['success'],
+            'warning'            => $outcome['error'],
+            'inspection_id'      => $inspectionId,
+            'product_code'       => $productCode,
+            'status'             => $saved['final_status'] ?? 'PENDING',
+            'defect_count'       => (int)($saved['defect_count'] ?? 0),
+            'max_confidence'     => $saved['confidence_score'] !== null ? (float)$saved['confidence_score'] : null,
+            'model_version'      => $saved['model_version'] ?? null,
+            'processing_time_ms' => $saved['processing_time_ms'] ?? null,
+            'original_image'     => $saved['original_image'] ?? null,
+            'result_image'       => $saved['result_image'] ?? null,
+            'defects'            => $defects,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /**

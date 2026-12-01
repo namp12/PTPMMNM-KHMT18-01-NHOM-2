@@ -1,0 +1,255 @@
+<?php
+$pageTitle = "Quét lỗi trực tiếp qua Camera QC";
+ob_start();
+$activeBatches = $activeBatches ?? [];
+$csrfToken = \App\Services\SecurityHelper::getCsrfToken();
+?>
+
+<div x-data="{
+        stream: null,
+        cameraActive: false,
+        scanning: false,
+        devices: [],
+        selectedDeviceId: '',
+        productCode: 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, ''),
+        batchNo: '',
+        threshold: '0.45',
+        enhanceContrast: false,
+        errorMsg: '',
+        result: null,
+
+        async startCamera() {
+            this.errorMsg = '';
+            try {
+                if (this.stream) {
+                    this.stopCamera();
+                }
+                const constraints = {
+                    video: this.selectedDeviceId
+                        ? { deviceId: { exact: this.selectedDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+                        : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                };
+                this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                this.$refs.video.srcObject = this.stream;
+                this.cameraActive = true;
+
+                const allDevs = await navigator.mediaDevices.enumerateDevices();
+                this.devices = allDevs.filter(d => d.kind === 'videoinput');
+                if (!this.selectedDeviceId && this.devices.length) {
+                    this.selectedDeviceId = this.devices[0].deviceId;
+                }
+            } catch (e) {
+                this.errorMsg = 'Không thể truy cập Camera: ' + (e.message || 'Vui lòng cấp quyền Camera trên trình duyệt hoặc dùng HTTPS/localhost.');
+            }
+        },
+
+        stopCamera() {
+            if (this.stream) {
+                this.stream.getTracks().forEach(t => t.stop());
+                this.stream = null;
+            }
+            this.cameraActive = false;
+        },
+
+        async captureAndInspect() {
+            if (!this.cameraActive || this.scanning) return;
+            this.errorMsg = '';
+            this.scanning = true;
+
+            try {
+                const video = this.$refs.video;
+                const canvas = this.$refs.canvas;
+                canvas.width = video.videoWidth || 640;
+                canvas.height = video.videoHeight || 480;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+                if (!blob) throw new Error('Không thể chụp khung hình từ Camera.');
+
+                const fd = new FormData();
+                fd.append('csrf_token', '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>');
+                fd.append('product_code', this.productCode);
+                fd.append('batch_no', this.batchNo);
+                fd.append('confidence_threshold', this.threshold);
+                if (this.enhanceContrast) fd.append('enhance_contrast', '1');
+                fd.append('surface_image', blob, 'camera_capture.jpg');
+
+                const res = await fetch('index.php?page=api_camera_scan', { method: 'POST', body: fd });
+                const data = await res.json();
+
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || 'Lỗi khi gửi ảnh từ camera.');
+                }
+
+                this.result = data;
+                this.productCode = 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, '');
+            } catch (e) {
+                this.errorMsg = e.message;
+            } finally {
+                this.scanning = false;
+            }
+        }
+     }"
+     @beforeunload.window="stopCamera()">
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h4 class="fw-bold mb-1"><i class="bi bi-camera-video-fill text-primary me-2"></i>Quét Bề Mặt Trực Tiếp Từ Camera</h4>
+            <p class="text-muted small mb-0">Chụp khung hình sản phẩm trực tiếp trên băng chuyền và nhận phân tích AI tức thì</p>
+        </div>
+        <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left"></i> Danh sách kiểm định
+        </a>
+    </div>
+
+    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i> <span x-text="errorMsg"></span>
+    </div>
+
+    <div class="row g-4">
+        <!-- Cột trái: Luồng Camera & Tham số -->
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span class="fw-bold"><i class="bi bi-webcam me-1 text-primary"></i> Khung hình trực tiếp</span>
+                    <div class="d-flex gap-2">
+                        <select class="form-select form-select-sm" style="max-width: 210px;" x-show="devices.length > 1" x-model="selectedDeviceId" @change="startCamera()" x-cloak>
+                            <template x-for="d in devices" :key="d.deviceId">
+                                <option :value="d.deviceId" x-text="d.label || 'Camera'"></option>
+                            </template>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-success" x-show="!cameraActive" @click="startCamera()">
+                            <i class="bi bi-play-fill me-1"></i> Bật Camera
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" x-show="cameraActive" @click="stopCamera()" x-cloak>
+                            <i class="bi bi-stop-fill me-1"></i> Tắt Camera
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="position-relative bg-dark rounded-3 overflow-hidden d-flex align-items-center justify-content-center" style="min-height: 360px;">
+                        <video x-ref="video" autoplay playsinline muted class="w-100" style="max-height: 420px; object-fit: contain;" x-show="cameraActive"></video>
+                        <canvas x-ref="canvas" class="d-none"></canvas>
+
+                        <!-- Crosshair alignment guide -->
+                        <div x-show="cameraActive" x-cloak class="position-absolute border border-info border-opacity-50 rounded pointer-events-none" style="width: 70%; height: 70%; border-style: dashed !important; pointer-events: none;"></div>
+
+                        <div x-show="!cameraActive" class="text-white-50 text-center p-5">
+                            <i class="bi bi-camera-video-off fs-1 d-block mb-2"></i>
+                            <div class="mb-3">Nhấn <strong>Bật Camera</strong> để kết nối webcam hoặc camera kiểm định</div>
+                            <button type="button" class="btn btn-primary btn-sm px-4" @click="startCamera()">
+                                <i class="bi bi-camera-fill me-1"></i> Kích hoạt Camera ngay
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mt-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Mã sản phẩm</label>
+                            <input type="text" class="form-control form-control-sm" x-model="productCode">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Mã lô</label>
+                            <input type="text" class="form-control form-control-sm" list="camBatches" x-model="batchNo" placeholder="VD: BATCH-2026-A1">
+                            <datalist id="camBatches">
+                                <?php foreach ($activeBatches as $ab): ?>
+                                    <option value="<?= htmlspecialchars($ab['batch_no']) ?>"></option>
+                                <?php endforeach; ?>
+                            </datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Ngưỡng AI (<span x-text="threshold"></span>)</label>
+                            <input type="range" class="form-range mt-1" min="0.1" max="0.95" step="0.05" x-model="threshold">
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mt-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="camClahe" x-model="enhanceContrast">
+                            <label class="form-check-label small fw-semibold" for="camClahe">Tăng tương phản CLAHE</label>
+                        </div>
+                        <button type="button"
+                                class="btn btn-primary px-4 fw-semibold"
+                                :disabled="!cameraActive || scanning"
+                                @click="captureAndInspect()">
+                            <span x-show="!scanning"><i class="bi bi-aperture me-1"></i> Chụp &amp; Kiểm định ngay</span>
+                            <span x-show="scanning" x-cloak>
+                                <span class="spinner-border spinner-border-sm me-1"></span> Đang phân tích AI...
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cột phải: Kết quả tức thì -->
+        <div class="col-lg-5">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white fw-bold py-3">
+                    <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Kết quả nhận diện tức thì
+                </div>
+                <div class="card-body">
+                    <template x-if="!result">
+                        <div class="text-center text-muted py-5">
+                            <i class="bi bi-bounding-box-circles fs-1 d-block mb-2 opacity-50"></i>
+                            Chụp một ảnh từ camera để xem kết quả khoanh vùng khuyết tật tại đây.
+                        </div>
+                    </template>
+
+                    <template x-if="result">
+                        <div x-cloak>
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div>
+                                    <div class="small text-muted">Sản phẩm</div>
+                                    <div class="fw-bold fs-5" x-text="result.product_code"></div>
+                                </div>
+                                <span class="badge fs-6"
+                                      :class="result.status === 'OK' ? 'bg-success' : (result.status === 'DEFECT' ? 'bg-danger' : 'bg-warning text-dark')"
+                                      x-text="result.status === 'PENDING' ? 'Chưa chấm' : result.status"></span>
+                            </div>
+
+                            <div class="alert alert-warning py-2 small" x-show="result.warning">
+                                <span x-text="result.warning"></span>
+                            </div>
+
+                            <div class="comparison-box mb-3">
+                                <img :src="result.result_image || result.original_image" alt="Kết quả Camera">
+                            </div>
+
+                            <div class="row g-2 text-center small mb-3">
+                                <div class="col-4">
+                                    <div class="p-2 bg-light rounded">
+                                        <div class="text-muted">Số lỗi</div>
+                                        <div class="fw-bold" x-text="result.defect_count"></div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="p-2 bg-light rounded">
+                                        <div class="text-muted">Độ tin cậy</div>
+                                        <div class="fw-bold" x-text="result.max_confidence !== null ? (result.max_confidence * 100).toFixed(1) + '%' : '--'"></div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="p-2 bg-light rounded">
+                                        <div class="text-muted">Độ trễ</div>
+                                        <div class="fw-bold" x-text="result.processing_time_ms !== null ? result.processing_time_ms + ' ms' : '--'"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <a :href="'index.php?page=inspection_detail&id=' + result.inspection_id" class="btn btn-outline-primary w-100 btn-sm fw-semibold">
+                                Mở chi tiết &amp; Sửa nhãn / In phiếu &rarr;
+                            </a>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php
+$content = ob_get_clean();
+require __DIR__ . '/../layouts/main.php';

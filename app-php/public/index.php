@@ -33,6 +33,7 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 use App\Controllers\AuthController;
 use App\Controllers\BatchController;
 use App\Controllers\InspectionController;
+use App\Controllers\ModelController;
 use App\Controllers\ReportController;
 use App\Services\SecurityHelper;
 
@@ -58,6 +59,16 @@ try {
             $controller->dashboard();
             break;
 
+        case 'ai_health':
+            $controller = new InspectionController();
+            $controller->aiHealth();
+            break;
+
+        case 'inspection_print':
+            $controller = new InspectionController();
+            $controller->printReport();
+            break;
+
         case 'inspection':
             $controller = new InspectionController();
             $controller->index();
@@ -73,9 +84,29 @@ try {
             $controller->batchCreate();
             break;
 
+        case 'inspection_camera':
+            $controller = new InspectionController();
+            $controller->camera();
+            break;
+
+        case 'api_camera_scan':
+            $controller = new InspectionController();
+            $controller->apiCameraScan();
+            break;
+
         case 'batches':
             $controller = new BatchController();
             $controller->index();
+            break;
+
+        case 'models':
+            $controller = new ModelController();
+            $controller->index();
+            break;
+
+        case 'export_active_learning':
+            $controller = new ModelController();
+            $controller->exportActiveLearningJson();
             break;
 
         case 'inspection_detail':
