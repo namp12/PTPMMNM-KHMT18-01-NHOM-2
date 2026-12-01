@@ -1,0 +1,135 @@
+<?php
+
+namespace App\Services;
+
+use CURLFile;
+use Exception;
+
+class PythonAiClient
+{
+    private string $baseUrl;
+    private int $timeout;
+    private int $maxRetries;
+
+    public function __construct(?string $baseUrl = null, int $timeout = 20, int $maxRetries = 2)
+    {
+        $this->baseUrl = rtrim($baseUrl ?: (getenv('PYTHON_API_URL') ?: 'http://127.0.0.1:8000'), '/');
+        $this->timeout = $timeout;
+        $this->maxRetries = $maxRetries;
+    }
+
+    /**
+     * Gửi tệp ảnh lên dịch vụ AI FastAPI để phát hiện khuyết tật bề mặt.
+     *
+     * @param string $absoluteImagePath Đường dẫn tuyệt đối đến file ảnh
+     * @param string $productCode Mã sản phẩm
+     * @param float|null $confidenceThreshold Ngưỡng tin cậy (0.0 - 1.0)
+     * @param bool $enhanceContrast Có áp dụng tăng cường tương phản CLAHE không
+     * @return array Kết quả chuẩn hóa gồm success, data, error
+     */
+    public function inspectImage(
+        string $absoluteImagePath,
+        string $productCode,
+        ?float $confidenceThreshold = null,
+        bool $enhanceContrast = false
+    ): array {
+        if (!file_exists($absoluteImagePath)) {
+            return [
+                'success' => false,
+                'data' => null,
+                'error' => "Tệp ảnh không tồn tại tại đường dẫn: {$absoluteImagePath}"
+            ];
+        }
+
+        $endpoint = "{$this->baseUrl}/v1/inspect";
+        $mimeType = mime_content_type($absoluteImagePath) ?: 'image/jpeg';
+        
+        $postData = [
+            'file' => new CURLFile($absoluteImagePath, $mimeType, basename($absoluteImagePath)),
+            'product_code' => $productCode,
+            'enhance_contrast' => $enhanceContrast ? 'true' : 'false'
+        ];
+
+        if ($confidenceThreshold !== null) {
+            $postData['confidence_threshold'] = (string)$confidenceThreshold;
+        }
+
+        $attempt = 0;
+        $lastError = '';
+
+        while ($attempt <= $this->maxRetries) {
+            $attempt++;
+            $ch = curl_init();
+
+            curl_setopt_array($ch, [
+                CURLOPT_URL => $endpoint,
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $postData,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => $this->timeout,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_HTTPHEADER => [
+                    'Accept: application/json'
+                ]
+            ]);
+
+            $responseBody = curl_exec($ch);
+            $curlError = curl_error($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($responseBody === false || !empty($curlError)) {
+                $lastError = "Lỗi kết nối cURL (lần thử {$attempt}): {$curlError}";
+                if ($attempt <= $this->maxRetries) {
+                    usleep(500000); // Đợi 500ms trước khi thử lại
+                    continue;
+                }
+                break;
+            }
+
+            $decoded = json_decode($responseBody, true);
+
+            if ($httpCode >= 200 && $httpCode < 300 && is_array($decoded)) {
+                return [
+                    'success' => true,
+                    'data' => $decoded,
+                    'error' => null
+                ];
+            }
+
+            $errorMessage = $decoded['detail'] ?? "Máy chủ AI trả về mã lỗi HTTP {$httpCode}";
+            $lastError = "Lỗi API AI: {$errorMessage}";
+            break;
+        }
+
+        return [
+            'success' => false,
+            'data' => null,
+            'error' => $lastError ?: "Không thể kết nối tới dịch vụ AI ({$this->baseUrl})"
+        ];
+    }
+
+    /**
+     * Kiểm tra trạng thái hoạt động của dịch vụ AI
+     */
+    public function checkHealth(): array
+    {
+        $endpoint = "{$this->baseUrl}/health";
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $endpoint,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 3
+        ]);
+
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($httpCode === 200 && $response) {
+            return json_decode($response, true) ?: ['status' => 'unknown'];
+        }
+
+        return ['status' => 'offline', 'error' => "Không thể kết nối FastAPI tại {$endpoint}"];
+    }
+}

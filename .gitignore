@@ -1,0 +1,43 @@
+# Biến môi trường nhạy cảm
+.env
+.env.local
+
+# Cơ sở dữ liệu & dữ liệu SQL (bảo mật, chỉ giữ trên máy cục bộ)
+database/
+*.sql
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+
+# PHP Composer & Vendor
+app-php/vendor/
+*.log
+
+# Ảnh người dùng tải lên tạm thời (giữ lại .gitkeep và ảnh mẫu)
+app-php/public/storage/uploads/*
+!app-php/public/storage/uploads/.gitkeep
+!app-php/public/storage/uploads/sample_*.jpg
+
+app-php/public/storage/results/*
+!app-php/public/storage/results/.gitkeep
+!app-php/public/storage/results/sample_*.jpg
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+runs/
+
+# Weights dung lượng lớn (nếu >100MB, chỉ giữ hướng dẫn hoặc dùng Git LFS)
+# service-python/models/*.pt
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

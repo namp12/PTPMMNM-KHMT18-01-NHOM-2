@@ -1,0 +1,6 @@
+{
+  "product_code": "DEMO-023",
+  "image_base64": "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAADklEQVR4nGNgGAWjgAoAAAEAAW2x2S0AAAAASUVORK5CYII=",
+  "confidence_threshold": 0.45,
+  "enhance_contrast": false
+}
