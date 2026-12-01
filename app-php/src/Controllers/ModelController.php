@@ -26,6 +26,43 @@ class ModelController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
                 $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF). Vui lòng tải lại trang.';
+            } elseif (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
+                $error = 'Chỉ Trưởng nhóm QC (qc_lead) hoặc Quản trị (admin) mới được thay đổi mô hình AI.';
+            } elseif (isset($_POST['create_model'])) {
+                $modelVersion = trim($_POST['model_version'] ?? '');
+                $architecture = trim($_POST['architecture'] ?? 'YOLOv8 Nano');
+                $datasetName = trim($_POST['dataset_name'] ?? 'NEU-DET');
+                $rawMap = trim($_POST['map50'] ?? '');
+                $map50 = ($rawMap !== '' && is_numeric($rawMap)) ? (float)$rawMap : null;
+                $conf = (float)($_POST['default_conf_threshold'] ?? 0.45);
+                $weightsPath = trim($_POST['weights_path'] ?? '');
+                $notes = mb_substr(trim($_POST['notes'] ?? ''), 0, 500);
+                $isActive = isset($_POST['is_active']);
+
+                if ($modelVersion === '' || !preg_match('/^[A-Za-z0-9._-]{2,64}$/', $modelVersion)) {
+                    $error = 'Tên phiên bản mô hình chỉ gồm chữ, số, (- _ .) và dài 2–64 ký tự.';
+                } elseif ($conf < 0.05 || $conf > 0.99) {
+                    $error = 'Ngưỡng tin cậy mặc định phải nằm trong khoảng 0.05 – 0.99.';
+                } elseif ($map50 !== null && ($map50 < 0 || $map50 > 1)) {
+                    $error = 'Chỉ số mAP@50 phải nằm trong khoảng 0.00 – 1.00.';
+                } else {
+                    try {
+                        $this->registryModel->create([
+                            'model_version'          => $modelVersion,
+                            'architecture'           => $architecture,
+                            'dataset_name'           => $datasetName,
+                            'map50'                  => $map50,
+                            'default_conf_threshold' => $conf,
+                            'weights_path'           => $weightsPath,
+                            'is_active'              => $isActive,
+                            'notes'                  => $notes,
+                        ]);
+                        $message = "Đã đăng ký phiên bản mô hình mới: {$modelVersion}";
+                    } catch (\Throwable $e) {
+                        error_log('[ModelController::create] ' . $e->getMessage());
+                        $error = 'Không thể thêm mô hình (tên phiên bản có thể đã tồn tại).';
+                    }
+                }
             } elseif (isset($_POST['update_model_config'])) {
                 $id = (int)($_POST['model_id'] ?? 0);
                 $conf = (float)($_POST['default_conf_threshold'] ?? 0.45);
@@ -33,8 +70,6 @@ class ModelController
 
                 if ($conf < 0.05 || $conf > 0.99) {
                     $error = 'Ngưỡng tin cậy mặc định phải nằm trong khoảng 0.05 – 0.99.';
-                } elseif (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
-                    $error = 'Chỉ Trưởng nhóm QC (qc_lead) hoặc Quản trị (admin) mới được thay đổi cấu hình mô hình.';
                 } else {
                     $this->registryModel->updateConfig($id, $conf, $isActive);
                     $message = "Đã cập nhật cấu hình cho mô hình #{$id}.";

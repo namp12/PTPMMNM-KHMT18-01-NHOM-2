@@ -19,6 +19,8 @@ class ProductModel
      */
     public function getAll(?string $status = null, ?string $keyword = null, int $page = 1, int $limit = 15): array
     {
+        $page = max(1, $page);
+        $limit = max(1, min(10000, $limit));
         $offset = ($page - 1) * $limit;
         $sql = "SELECT i.*, u.full_name AS operator_name, r.full_name AS reviewer_name 
                 FROM inspections i 
@@ -200,6 +202,10 @@ class ProductModel
                 }
                 if (is_array($defectsList)) {
                     $this->db->prepare("DELETE FROM inspection_defects WHERE inspection_id = :id")->execute([':id' => $id]);
+                    $ensureCatalog = $this->db->prepare("
+                        INSERT IGNORE INTO defect_catalog (code, display_name_vi, severity_level, description)
+                        VALUES (:code, :name, 'MEDIUM', 'Lớp lỗi tự động đồng bộ từ mô hình AI')
+                    ");
                     $insDefect = $this->db->prepare("
                         INSERT INTO inspection_defects
                         (inspection_id, defect_code, confidence, bbox_x1, bbox_y1, bbox_x2, bbox_y2, severity)
@@ -208,11 +214,16 @@ class ProductModel
                     ");
                     foreach ($defectsList as $d) {
                         $box = $d['box'] ?? [];
+                        $defectCode = substr(trim((string)($d['defect_type'] ?? 'unknown')), 0, 64) ?: 'unknown';
+                        $ensureCatalog->execute([
+                            ':code' => $defectCode,
+                            ':name' => ucfirst(str_replace(['_', '-'], ' ', $defectCode)),
+                        ]);
                         $conf = (float)($d['confidence'] ?? 0);
                         $severity = $conf >= 0.85 ? 'HIGH' : ($conf >= 0.65 ? 'MEDIUM' : 'LOW');
                         $insDefect->execute([
                             ':inspection_id' => $id,
-                            ':defect_code'   => $d['defect_type'] ?? 'unknown',
+                            ':defect_code'   => $defectCode,
                             ':confidence'    => $conf,
                             ':x1'            => (int)($box['x1'] ?? 0),
                             ':y1'            => (int)($box['y1'] ?? 0),

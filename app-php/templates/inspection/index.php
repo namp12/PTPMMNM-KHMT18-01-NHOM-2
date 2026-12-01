@@ -107,7 +107,7 @@ ob_start();
                 <a href="index.php?page=inspection_batch" class="btn btn-outline-primary btn-sm">
                     <i class="bi bi-images"></i> Hàng loạt
                 </a>
-                <a href="index.php?page=export_csv<?= $status ? '&status='.$status : '' ?><?= $keyword ? '&keyword='.urlencode($keyword) : '' ?>" class="btn btn-outline-success btn-sm">
+                <a href="index.php?page=export_csv<?= $status ? '&status='.urlencode((string)$status) : '' ?><?= $keyword ? '&keyword='.urlencode((string)$keyword) : '' ?>" class="btn btn-outline-success btn-sm">
                     <i class="bi bi-download"></i> CSV
                 </a>
             </div>

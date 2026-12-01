@@ -33,6 +33,56 @@ class ModelRegistryModel
     }
 
     /**
+     * Lấy ngưỡng tin cậy mặc định từ mô hình đang kích hoạt (is_active = 1)
+     */
+    public function getActiveDefaultThreshold(): float
+    {
+        try {
+            $stmt = $this->db->query("
+                SELECT default_conf_threshold
+                FROM model_registry
+                WHERE is_active = 1
+                ORDER BY deployed_at DESC, id ASC
+                LIMIT 1
+            ");
+            $val = $stmt->fetchColumn();
+            if ($val !== false && is_numeric($val)) {
+                $f = (float)$val;
+                if ($f >= 0.05 && $f <= 0.99) {
+                    return $f;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Fallback 0.45
+        }
+        return 0.45;
+    }
+
+    /**
+     * Đăng ký thêm phiên bản mô hình AI mới vào model_registry
+     */
+    public function create(array $data): int
+    {
+        $stmt = $this->db->prepare("
+            INSERT INTO model_registry
+            (model_version, architecture, dataset_name, map50, default_conf_threshold, weights_path, is_active, notes)
+            VALUES
+            (:model_version, :architecture, :dataset_name, :map50, :default_conf_threshold, :weights_path, :is_active, :notes)
+        ");
+        $stmt->execute([
+            ':model_version'          => $data['model_version'],
+            ':architecture'           => $data['architecture'],
+            ':dataset_name'           => $data['dataset_name'],
+            ':map50'                  => $data['map50'] !== null ? (float)$data['map50'] : null,
+            ':default_conf_threshold' => (float)$data['default_conf_threshold'],
+            ':weights_path'           => $data['weights_path'] ?: null,
+            ':is_active'              => !empty($data['is_active']) ? 1 : 0,
+            ':notes'                  => $data['notes'] ?: null,
+        ]);
+        return (int)$this->db->lastInsertId();
+    }
+
+    /**
      * Cập nhật ngưỡng tin cậy mặc định và trạng thái kích hoạt của mô hình
      */
     public function updateConfig(int $id, float $defaultConf, bool $isActive): bool

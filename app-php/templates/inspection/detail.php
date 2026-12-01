@@ -59,7 +59,7 @@ $normalizedDefects = $normalizedDefects ?? [];
             <div>
                 <i class="bi bi-exclamation-triangle-fill me-2"></i>
                 <strong>Chưa chấm tự động:</strong> Đã lưu ảnh gốc ở trạng thái <code>Chưa chấm (PENDING)</code> nhưng chưa kết nối được dịch vụ AI Python
-                (<?= htmlspecialchars($_GET['warning']) ?>). Hãy khởi động dịch vụ Python rồi bấm <strong>Thử lại chấm điểm AI</strong>.
+                (<?= htmlspecialchars((string)($_GET['warning'] ?? '')) ?>). Hãy khởi động dịch vụ Python rồi bấm <strong>Thử lại chấm điểm AI</strong>.
             </div>
             <form method="POST" action="index.php?page=inspection_retry" class="mb-0">
                 <?= \App\Services\SecurityHelper::csrfField() ?>
@@ -344,7 +344,7 @@ $normalizedDefects = $normalizedDefects ?? [];
                                     <?php endif; ?>
                                     Thực hiện bởi: <strong><?= htmlspecialchars($log['user_name'] ?? 'Hệ thống AI') ?></strong>
                                     <?php if (!empty($log['reason'])): ?>
-                                        <div class="fst-italic text-secondary mt-1">"<?= htmlspecialchars($log['reason']) ?>"</div>
+                                        <div class="fst-italic text-secondary mt-1">"<?= htmlspecialchars((string)$log['reason']) ?>"</div>
                                     <?php endif; ?>
                                 </div>
                             </div>
@@ -393,6 +393,43 @@ $normalizedDefects = $normalizedDefects ?? [];
 
                     <button type="submit" class="btn btn-primary w-100 fw-semibold">
                         <i class="bi bi-save me-1"></i> Lưu kết luận kiểm định
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Phân tích lại bằng AI với ngưỡng & CLAHE tùy chỉnh -->
+        <div class="card shadow-sm border-0 mt-4">
+            <div class="card-header bg-white fw-bold py-3">
+                <i class="bi bi-sliders text-info me-1"></i> Phân tích lại bằng AI (Tùy chỉnh tham số)
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-3">
+                    Thử chạy lại mô hình AI trên ảnh gốc của sản phẩm này với ngưỡng tin cậy khác hoặc bật bộ lọc CLAHE để phát hiện các vết xước mờ.
+                </p>
+                <form method="POST" action="index.php?page=inspection_retry">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <input type="hidden" name="id" value="<?= (int)$inspection['id'] ?>">
+
+                    <div class="mb-3">
+                        <label for="reanalyze_threshold" class="form-label small fw-semibold">Ngưỡng tin cậy mới (0.05 – 0.99)</label>
+                        <input type="number"
+                               step="0.05"
+                               min="0.05"
+                               max="0.99"
+                               id="reanalyze_threshold"
+                               name="confidence_threshold"
+                               class="form-control form-control-sm"
+                               value="<?= htmlspecialchars((string)($defaultThreshold ?? '0.45')) ?>">
+                    </div>
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="reanalyze_clahe" name="enhance_contrast" value="1">
+                        <label class="form-check-label small fw-semibold" for="reanalyze_clahe">Áp dụng tăng cường tương phản CLAHE</label>
+                    </div>
+
+                    <button type="submit" class="btn btn-outline-primary w-100 btn-sm fw-semibold">
+                        <i class="bi bi-arrow-repeat me-1"></i> Chạy lại phân tích AI
                     </button>
                 </form>
             </div>

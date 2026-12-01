@@ -101,7 +101,7 @@ $batchResults = $batchResults ?? [];
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-semibold">Ngưỡng tin cậy AI</label>
-                    <input type="number" step="0.05" min="0.05" max="0.99" name="confidence_threshold" class="form-control" value="0.45">
+                    <input type="number" step="0.05" min="0.05" max="0.99" name="confidence_threshold" class="form-control" value="<?= htmlspecialchars((string)($defaultThreshold ?? '0.45')) ?>">
                 </div>
             </div>
 

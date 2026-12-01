@@ -13,7 +13,7 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         selectedDeviceId: '',
         productCode: 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, ''),
         batchNo: '',
-        threshold: '0.45',
+        threshold: '<?= htmlspecialchars((string)($defaultThreshold ?? '0.45')) ?>',
         enhanceContrast: false,
         errorMsg: '',
         result: null,

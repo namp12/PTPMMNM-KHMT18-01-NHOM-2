@@ -3,7 +3,7 @@ $pageTitle = "Quản lý Lô sản xuất & Danh mục Khuyết tật";
 ob_start();
 ?>
 
-<div x-data="{ activeTab: 'batches', showCreateForm: false }" class="pb-3">
+<div x-data="{ activeTab: 'batches', showCreateForm: false, statusFilter: 'ALL' }" class="pb-3">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
         <div>
             <h4 class="fw-bold mb-1"><i class="bi bi-layers-fill text-primary me-2"></i>Quản lý Lô sản xuất &amp; Danh mục Lỗi</h4>
@@ -49,6 +49,14 @@ ob_start();
 
     <!-- TAB 1: Lô sản xuất -->
     <div x-show="activeTab === 'batches'">
+        <!-- Bộ lọc nhanh trạng thái lô -->
+        <div class="d-flex gap-2 mb-3 flex-wrap">
+            <button type="button" class="btn btn-sm" :class="statusFilter === 'ALL' ? 'btn-dark' : 'btn-outline-secondary'" @click="statusFilter = 'ALL'">Tất cả lô</button>
+            <button type="button" class="btn btn-sm" :class="statusFilter === 'IN_PROGRESS' ? 'btn-primary' : 'btn-outline-primary'" @click="statusFilter = 'IN_PROGRESS'">Đang chạy</button>
+            <button type="button" class="btn btn-sm" :class="statusFilter === 'COMPLETED' ? 'btn-success' : 'btn-outline-success'" @click="statusFilter = 'COMPLETED'">Hoàn tất</button>
+            <button type="button" class="btn btn-sm" :class="statusFilter === 'HOLD' ? 'btn-danger' : 'btn-outline-danger'" @click="statusFilter = 'HOLD'">Tạm giữ (HOLD)</button>
+        </div>
+
         <!-- Form tạo lô mới (collapsible) -->
         <div class="card shadow-sm border-0 mb-4" x-show="showCreateForm" x-cloak>
             <div class="card-header bg-white fw-bold py-3">
@@ -118,18 +126,18 @@ ob_start();
                                     $defCount = (int)$b['defect_count'];
                                     $defRate = $inspected > 0 ? round(($defCount / $inspected) * 100, 1) : 0.0;
                                 ?>
-                                <tr>
+                                <tr x-show="statusFilter === 'ALL' || statusFilter === '<?= htmlspecialchars($b['status']) ?>'">
                                     <td>
                                         <div class="fw-bold text-dark">
                                             <a href="index.php?page=inspection&keyword=<?= urlencode($b['batch_no']) ?>" class="text-decoration-none">
                                                 <?= htmlspecialchars($b['batch_no']) ?>
                                             </a>
                                         </div>
-                                        <div class="small text-muted"><?= htmlspecialchars($b['material_type']) ?></div>
+                                        <div class="small text-muted"><?= htmlspecialchars($b['material_type'] ?? '') ?></div>
                                     </td>
                                     <td class="small">
-                                        <div><code><?= htmlspecialchars($b['production_line']) ?></code></div>
-                                        <span class="text-muted"><?= htmlspecialchars($b['shift_code']) ?></span>
+                                        <div><code><?= htmlspecialchars($b['production_line'] ?? '') ?></code></div>
+                                        <span class="text-muted"><?= htmlspecialchars($b['shift_code'] ?? '') ?></span>
                                     </td>
                                     <td class="small">
                                         <strong><?= $inspected ?></strong> / <?= $target ?> sản phẩm
@@ -152,6 +160,9 @@ ob_start();
                                     </td>
                                     <td class="text-end">
                                         <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                            <a href="index.php?page=export_csv&keyword=<?= urlencode($b['batch_no']) ?>" class="btn btn-outline-success btn-sm" title="Xuất CSV riêng lô này">
+                                                <i class="bi bi-download"></i> CSV
+                                            </a>
                                             <form method="POST" action="index.php?page=batches" class="d-inline">
                                                 <?= \App\Services\SecurityHelper::csrfField() ?>
                                                 <input type="hidden" name="evaluate_hold_batch" value="1">

@@ -18,8 +18,10 @@ if command -v service >/dev/null 2>&1; then
     fi
 fi
 
-# Chon Python trong venv neu co
-if [ -x "$PYTHON_DIR/venv/bin/python" ]; then
+# Chon Python trong venv neu co (uu tien venv tren ext4 cua WSL de dat toc do cao)
+if [ -x "$HOME/.venvs/surface-defect/bin/python" ]; then
+    PY_BIN="$HOME/.venvs/surface-defect/bin/python"
+elif [ -x "$PYTHON_DIR/venv/bin/python" ]; then
     PY_BIN="$PYTHON_DIR/venv/bin/python"
 elif [ -x "$PYTHON_DIR/.venv/bin/python" ]; then
     PY_BIN="$PYTHON_DIR/.venv/bin/python"

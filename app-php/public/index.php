@@ -35,6 +35,7 @@ use App\Controllers\BatchController;
 use App\Controllers\InspectionController;
 use App\Controllers\ModelController;
 use App\Controllers\ReportController;
+use App\Controllers\UserController;
 use App\Services\SecurityHelper;
 
 SecurityHelper::sendSecurityHeaders();
@@ -107,6 +108,11 @@ try {
         case 'export_active_learning':
             $controller = new ModelController();
             $controller->exportActiveLearningJson();
+            break;
+
+        case 'users':
+            $controller = new UserController();
+            $controller->index();
             break;
 
         case 'inspection_detail':

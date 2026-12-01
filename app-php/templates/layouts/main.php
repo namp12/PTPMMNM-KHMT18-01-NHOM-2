@@ -72,6 +72,13 @@ $currentPage = $_GET['page'] ?? 'inspection';
                                 <i class="bi bi-cpu me-1"></i> Mô hình AI
                             </a>
                         </li>
+                        <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+                            <li class="nav-item">
+                                <a class="nav-link <?= $currentPage === 'users' ? 'active fw-semibold' : '' ?>" href="index.php?page=users">
+                                    <i class="bi bi-people-fill me-1"></i> Tài khoản
+                                </a>
+                            </li>
+                        <?php endif; ?>
                         <li class="nav-item">
                             <a class="nav-link" href="index.php?page=export_csv" target="_blank">
                                 <i class="bi bi-file-earmark-spreadsheet me-1"></i> Xuất CSV

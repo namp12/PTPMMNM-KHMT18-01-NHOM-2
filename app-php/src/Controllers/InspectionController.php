@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Models\ProductModel;
 use App\Models\HistoryModel;
 use App\Models\BatchModel;
+use App\Models\ModelRegistryModel;
 use App\Services\PythonAiClient;
 use App\Services\SecurityHelper;
 
@@ -75,6 +76,8 @@ class InspectionController
         AuthController::requireAuth();
         $batchModel = new BatchModel();
         $activeBatches = $batchModel->getActiveBatchCodes();
+        $registryModel = new ModelRegistryModel();
+        $defaultThreshold = $registryModel->getActiveDefaultThreshold();
 
         require __DIR__ . '/../../templates/inspection/camera.php';
     }
@@ -204,12 +207,14 @@ class InspectionController
     public function create(): void
     {
         $user = AuthController::requireAuth();
+        $registryModel = new ModelRegistryModel();
+        $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
         $error = null;
         $fieldErrors = [];
         $oldInput = [
             'product_code'         => '',
             'batch_no'             => '',
-            'confidence_threshold' => '0.45',
+            'confidence_threshold' => $defaultThreshold,
             'operator_note'        => '',
             'enhance_contrast'     => false,
         ];
@@ -344,6 +349,8 @@ class InspectionController
         $user = AuthController::requireAuth();
         $batchModel = new BatchModel();
         $activeBatches = $batchModel->getActiveBatchCodes();
+        $registryModel = new ModelRegistryModel();
+        $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
         $error = null;
         $batchResults = [];
 
@@ -488,10 +495,15 @@ class InspectionController
         $resultsDir = __DIR__ . '/../../public/storage/results/';
         if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
 
+        $registryModel = new ModelRegistryModel();
+        $defaultThreshold = $registryModel->getActiveDefaultThreshold();
+
         $confThreshold = isset($_POST['confidence_threshold']) && is_numeric($_POST['confidence_threshold'])
             ? (float)$_POST['confidence_threshold']
-            : 0.45;
+            : $defaultThreshold;
+        $confThreshold = max(0.05, min(0.99, $confThreshold));
         $enhanceContrast = isset($_POST['enhance_contrast']);
+        $previousStatus = $inspection['final_status'] ?? 'PENDING';
 
         $outcome = $this->runAiAndPersist(
             $id,
@@ -500,7 +512,8 @@ class InspectionController
             $confThreshold,
             $enhanceContrast,
             $resultsDir,
-            (int)$user['id']
+            (int)$user['id'],
+            $previousStatus
         );
 
         if ($outcome['success']) {
@@ -522,7 +535,8 @@ class InspectionController
         ?float $confThreshold,
         bool $enhanceContrast,
         string $resultsDir,
-        ?int $triggeredByUserId = null
+        ?int $triggeredByUserId = null,
+        string $previousStatus = 'PENDING'
     ): array {
         $aiResult = $this->aiClient->inspectImage(
             $imageAbsPath,
@@ -566,7 +580,7 @@ class InspectionController
             $this->historyModel->log(
                 $inspectionId,
                 $actionName,
-                'PENDING',
+                $previousStatus,
                 $aiStatus,
                 $triggeredByUserId,
                 "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật, max conf: {$maxConf})"
@@ -577,7 +591,7 @@ class InspectionController
 
         $errorMsg = $aiResult['error'] ?? 'Lỗi không xác định từ máy chủ AI';
         $actionName = $triggeredByUserId ? 'AI_RETRY_FAILED' : 'AI_CALL_FAILED';
-        $this->historyModel->log($inspectionId, $actionName, 'PENDING', 'PENDING', $triggeredByUserId, $errorMsg);
+        $this->historyModel->log($inspectionId, $actionName, $previousStatus, $previousStatus, $triggeredByUserId, $errorMsg);
 
         return ['success' => false, 'error' => $errorMsg];
     }
@@ -639,6 +653,8 @@ class InspectionController
         $history = $this->historyModel->getByInspectionId($id);
         $normalizedDefects = $this->productModel->getNormalizedDefects($id);
         $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
+        $registryModel = new ModelRegistryModel();
+        $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
 
         require __DIR__ . '/../../templates/inspection/detail.php';
     }

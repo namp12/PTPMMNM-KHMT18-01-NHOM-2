@@ -5,14 +5,71 @@ $models = $models ?? [];
 $verifiedSamples = $verifiedSamples ?? [];
 ?>
 
+<div x-data="{ showAddModel: false }">
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <div>
         <h4 class="fw-bold mb-1"><i class="bi bi-cpu text-primary me-2"></i>Quản lý Phiên bản Mô hình AI &amp; Active Learning</h4>
         <p class="text-muted small mb-0">Theo dõi độ chính xác các mô hình trong <code>model_registry</code> và xuất dữ liệu đã QC duyệt để tái huấn luyện YOLOv8</p>
     </div>
-    <a href="index.php?page=export_active_learning" class="btn btn-success btn-sm fw-semibold">
-        <i class="bi bi-braces me-1"></i> Xuất Dataset Active Learning (JSON)
-    </a>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-primary btn-sm" @click="showAddModel = !showAddModel">
+            <i class="bi bi-plus-circle me-1"></i> Đăng ký mô hình mới
+        </button>
+        <a href="index.php?page=export_active_learning" class="btn btn-success btn-sm fw-semibold">
+            <i class="bi bi-braces me-1"></i> Xuất Dataset Active Learning (JSON)
+        </a>
+    </div>
+</div>
+
+<!-- Form đăng ký mô hình mới -->
+<div class="card shadow-sm border-0 mb-4" x-show="showAddModel" x-cloak>
+    <div class="card-header bg-white fw-bold py-3">
+        <i class="bi bi-plus-square text-primary me-1"></i> Đăng ký phiên bản mô hình mới
+    </div>
+    <div class="card-body">
+        <form method="POST" action="index.php?page=models" class="row g-3">
+            <?= \App\Services\SecurityHelper::csrfField() ?>
+            <input type="hidden" name="create_model" value="1">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Tên phiên bản <span class="text-danger">*</span></label>
+                <input type="text" name="model_version" class="form-control form-control-sm" placeholder="yolov8s-surface-v2" required>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Kiến trúc</label>
+                <input type="text" name="architecture" class="form-control form-control-sm" value="YOLOv8 Small">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Dataset</label>
+                <input type="text" name="dataset_name" class="form-control form-control-sm" value="NEU-DET + GC10">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">mAP@50 (0–1)</label>
+                <input type="number" step="0.001" min="0" max="1" name="map50" class="form-control form-control-sm" placeholder="0.912">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Ngưỡng mặc định</label>
+                <input type="number" step="0.05" min="0.05" max="0.99" name="default_conf_threshold" class="form-control form-control-sm" value="0.45">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold">Đường dẫn weights</label>
+                <input type="text" name="weights_path" class="form-control form-control-sm" value="service-python/models/best.pt">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small fw-semibold">Ghi chú</label>
+                <input type="text" name="notes" class="form-control form-control-sm" placeholder="Mô hình fine-tune với ảnh thực tế...">
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <div class="form-check form-switch mb-1">
+                    <input class="form-check-input" type="checkbox" name="is_active" id="new_model_active" checked>
+                    <label class="form-check-label small" for="new_model_active">Kích hoạt</label>
+                </div>
+            </div>
+            <div class="col-12 text-end">
+                <button type="button" class="btn btn-light btn-sm" @click="showAddModel = false">Đóng</button>
+                <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Lưu mô hình</button>
+            </div>
+        </form>
+    </div>
 </div>
 
 <?php if (!empty($message)): ?>
@@ -148,6 +205,7 @@ $verifiedSamples = $verifiedSamples ?? [];
             </tbody>
         </table>
     </div>
+</div>
 </div>
 
 <?php

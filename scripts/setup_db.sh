@@ -33,18 +33,20 @@ sudo mysql < "$SCHEMA_SQL"
 echo "[3/4] Dang nap du lieu mau (001_seed.sql)..."
 sudo mysql < "$SEED_SQL"
 
-# Doc thong tin user tu .env (hoac mac dinh qc_app tranh loi auth_socket cua root)
+# Doc thong tin user tu .env (hoac sinh mat khau ngau nhien cho qc_app)
 DB_USER="qc_app"
-DB_PASS="QcApp@2026"
+DB_PASS=""
 if [ -f "$ENV_FILE" ]; then
     ENV_USER=$(grep -E '^DB_USER=' "$ENV_FILE" | head -n1 | cut -d'=' -f2- | tr -d '\r"'\'' ')
     ENV_PASS=$(grep -E '^DB_PASS=' "$ENV_FILE" | head -n1 | cut -d'=' -f2- | tr -d '\r"'\'' ')
     if [ -n "$ENV_USER" ] && [ "$ENV_USER" != "root" ]; then
         DB_USER="$ENV_USER"
-        if [ -n "$ENV_PASS" ]; then
-            DB_PASS="$ENV_PASS"
-        fi
+        DB_PASS="$ENV_PASS"
     fi
+fi
+
+if [ -z "$DB_PASS" ]; then
+    DB_PASS="$(openssl rand -hex 12)"
 fi
 
 echo "[4/4] Cau hinh tai khoan MySQL cho PHP ($DB_USER@127.0.0.1)..."

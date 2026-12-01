@@ -9,12 +9,14 @@ require_once __DIR__ . '/../src/Models/ProductModel.php';
 require_once __DIR__ . '/../src/Models/HistoryModel.php';
 require_once __DIR__ . '/../src/Models/BatchModel.php';
 require_once __DIR__ . '/../src/Models/ModelRegistryModel.php';
+require_once __DIR__ . '/../src/Models/UserModel.php';
 require_once __DIR__ . '/../src/Services/PythonAiClient.php';
 require_once __DIR__ . '/../src/Services/SecurityHelper.php';
 require_once __DIR__ . '/../src/Controllers/AuthController.php';
 require_once __DIR__ . '/../src/Controllers/InspectionController.php';
 require_once __DIR__ . '/../src/Controllers/BatchController.php';
 require_once __DIR__ . '/../src/Controllers/ModelController.php';
+require_once __DIR__ . '/../src/Controllers/UserController.php';
 
 use App\Config\Database;
 use App\Models\ProductModel;
@@ -30,12 +32,14 @@ $classes = [
     App\Models\HistoryModel::class,
     App\Models\BatchModel::class,
     App\Models\ModelRegistryModel::class,
+    App\Models\UserModel::class,
     App\Services\PythonAiClient::class,
     App\Services\SecurityHelper::class,
     App\Controllers\AuthController::class,
     App\Controllers\InspectionController::class,
     App\Controllers\BatchController::class,
     App\Controllers\ModelController::class,
+    App\Controllers\UserController::class,
 ];
 
 $passed = 0;
@@ -64,6 +68,7 @@ if (method_exists(ProductModel::class, 'findPendingByProductCode')
     && method_exists(App\Controllers\InspectionController::class, 'camera')
     && method_exists(App\Controllers\InspectionController::class, 'apiCameraScan')
     && method_exists(App\Controllers\ModelController::class, 'exportActiveLearningJson')
+    && method_exists(App\Models\ModelRegistryModel::class, 'getActiveDefaultThreshold')
     && method_exists(App\Controllers\InspectionController::class, 'dashboard')) {
     echo "[PASS] Pending deduplication, Retry AI & Dashboard analytics methods exist.\n";
     $passed++;
