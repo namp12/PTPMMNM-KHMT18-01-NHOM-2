@@ -4,7 +4,9 @@ namespace App\Controllers;
 
 use App\Models\ProductModel;
 use App\Models\HistoryModel;
+use App\Models\BatchModel;
 use App\Services\PythonAiClient;
+use App\Services\SecurityHelper;
 
 class InspectionController
 {
@@ -71,7 +73,7 @@ class InspectionController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $productCode = trim($_POST['product_code'] ?? '');
             $batchNo = trim($_POST['batch_no'] ?? '');
-            $operatorNote = trim($_POST['operator_note'] ?? '');
+            $operatorNote = mb_substr(trim($_POST['operator_note'] ?? ''), 0, 1000);
             $rawThreshold = trim($_POST['confidence_threshold'] ?? '0.45');
             $confThreshold = is_numeric($rawThreshold) ? (float)$rawThreshold : -1;
             $enhanceContrast = isset($_POST['enhance_contrast']);
@@ -84,103 +86,227 @@ class InspectionController
                 'enhance_contrast'     => $enhanceContrast,
             ];
 
-            if ($productCode === '') {
-                $fieldErrors['product_code'] = 'Trường Mã sản phẩm (product_code) không được để trống.';
-            }
-
-            if ($confThreshold < 0.05 || $confThreshold > 0.99) {
-                $fieldErrors['confidence_threshold'] = 'Ngưỡng tin cậy (confidence_threshold) phải nằm trong khoảng 0.05 - 0.99.';
-            }
-
-            if (!isset($_FILES['surface_image']) || $_FILES['surface_image']['error'] !== UPLOAD_ERR_OK) {
-                $fieldErrors['surface_image'] = 'Vui lòng chọn tệp ảnh bề mặt hợp lệ (surface_image).';
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF). Vui lòng tải lại trang và thử lại.';
             } else {
-                $allowedExts = ['jpg', 'jpeg', 'png', 'bmp'];
-                $ext = strtolower(pathinfo($_FILES['surface_image']['name'], PATHINFO_EXTENSION));
-                if (!in_array($ext, $allowedExts, true)) {
-                    $fieldErrors['surface_image'] = 'Chỉ chấp nhận tệp ảnh JPG, JPEG, PNG hoặc BMP.';
+                if ($productCode === '' || !preg_match('/^[A-Za-z0-9._-]{1,64}$/', $productCode)) {
+                    $fieldErrors['product_code'] = 'Mã sản phẩm (product_code) chỉ gồm chữ, số, dấu (- _ .) và dài tối đa 64 ký tự.';
                 }
-            }
 
-            if (!empty($fieldErrors)) {
-                $error = 'Vui lòng kiểm tra lại các trường thông tin được đánh dấu bên dưới.';
-            } else {
-                $file = $_FILES['surface_image'];
-                $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                $uniqueName = 'img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                $uploadDir = __DIR__ . '/../../public/storage/uploads/';
-                $resultsDir = __DIR__ . '/../../public/storage/results/';
+                if ($batchNo !== '' && strlen($batchNo) > 64) {
+                    $fieldErrors['batch_no'] = 'Mã lô sản xuất tối đa 64 ký tự.';
+                }
 
-                if (!is_dir($uploadDir)) mkdir($uploadDir, 0777, true);
-                if (!is_dir($resultsDir)) mkdir($resultsDir, 0777, true);
+                if ($confThreshold < 0.05 || $confThreshold > 0.99) {
+                    $fieldErrors['confidence_threshold'] = 'Ngưỡng tin cậy (confidence_threshold) phải nằm trong khoảng 0.05 - 0.99.';
+                }
 
-                $targetUploadPath = $uploadDir . $uniqueName;
+                $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+                $uploadValidation = SecurityHelper::validateUploadedImage($_FILES['surface_image'] ?? [], $maxUploadBytes);
+                if (!$uploadValidation['valid']) {
+                    $fieldErrors['surface_image'] = $uploadValidation['error'];
+                }
 
-                if (move_uploaded_file($file['tmp_name'], $targetUploadPath)) {
-                    $relativePath = 'storage/uploads/' . $uniqueName;
-
-                    // Tránh tạo bản ghi trùng nếu mã sản phẩm này đang ở trạng thái Chưa chấm (PENDING)
-                    $existingPending = $this->productModel->findPendingByProductCode($productCode);
-                    if ($existingPending) {
-                        $inspectionId = (int)$existingPending['id'];
-                        $this->productModel->updatePendingSubmission(
-                            $inspectionId,
-                            $batchNo ?: $existingPending['batch_no'],
-                            $relativePath,
-                            (int)$user['id'],
-                            $operatorNote ?: $existingPending['operator_note']
-                        );
-                        $this->historyModel->log(
-                            $inspectionId,
-                            'RESUBMIT_PENDING',
-                            'PENDING',
-                            'PENDING',
-                            (int)$user['id'],
-                            'Gửi lại yêu cầu trên bản ghi Chưa chấm cùng mã sản phẩm (tránh tạo trùng)'
-                        );
-                    } else {
-                        $inspectionId = $this->productModel->create([
-                            'product_code'   => $productCode,
-                            'batch_no'       => $batchNo,
-                            'original_image' => $relativePath,
-                            'operator_id'    => $user['id'],
-                            'operator_note'  => $operatorNote
-                        ]);
-
-                        $this->historyModel->log(
-                            $inspectionId,
-                            'UPLOAD_IMAGE',
-                            null,
-                            'PENDING',
-                            (int)$user['id'],
-                            'Tải ảnh bề mặt lên hệ thống kiểm tra'
-                        );
-                    }
-
-                    // Gọi API sang dịch vụ Python AI và lưu kết quả vào đúng $inspectionId
-                    $outcome = $this->runAiAndPersist(
-                        $inspectionId,
-                        $targetUploadPath,
-                        $productCode,
-                        $confThreshold,
-                        $enhanceContrast,
-                        $resultsDir
-                    );
-
-                    if ($outcome['success']) {
-                        header("Location: index.php?page=inspection_detail&id={$inspectionId}&status=success");
-                        exit;
-                    }
-
-                    header("Location: index.php?page=inspection_detail&id={$inspectionId}&warning=" . urlencode($outcome['error']));
-                    exit;
+                if (!empty($fieldErrors)) {
+                    $error = 'Vui lòng kiểm tra lại các trường thông tin được đánh dấu bên dưới.';
                 } else {
-                    $error = 'Không thể lưu tệp ảnh tải lên máy chủ.';
+                    $file = $_FILES['surface_image'];
+                    $safeExt = $uploadValidation['ext'];
+                    $uniqueName = 'img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(16)) . '.' . $safeExt;
+                    $uploadDir = __DIR__ . '/../../public/storage/uploads/';
+                    $resultsDir = __DIR__ . '/../../public/storage/results/';
+
+                    if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+                    if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
+
+                    $targetUploadPath = $uploadDir . $uniqueName;
+
+                    if (move_uploaded_file($file['tmp_name'], $targetUploadPath)) {
+                        $relativePath = 'storage/uploads/' . $uniqueName;
+
+                        // Tránh tạo bản ghi trùng nếu mã sản phẩm này đang ở trạng thái Chưa chấm (PENDING)
+                        $existingPending = $this->productModel->findPendingByProductCode($productCode);
+                        if ($existingPending) {
+                            $inspectionId = (int)$existingPending['id'];
+                            $this->productModel->updatePendingSubmission(
+                                $inspectionId,
+                                $batchNo ?: $existingPending['batch_no'],
+                                $relativePath,
+                                (int)$user['id'],
+                                $operatorNote ?: $existingPending['operator_note']
+                            );
+                            $this->historyModel->log(
+                                $inspectionId,
+                                'RESUBMIT_PENDING',
+                                'PENDING',
+                                'PENDING',
+                                (int)$user['id'],
+                                'Gửi lại yêu cầu trên bản ghi Chưa chấm cùng mã sản phẩm (tránh tạo trùng)'
+                            );
+                        } else {
+                            $inspectionId = $this->productModel->create([
+                                'product_code'   => $productCode,
+                                'batch_no'       => $batchNo,
+                                'original_image' => $relativePath,
+                                'operator_id'    => $user['id'],
+                                'operator_note'  => $operatorNote
+                            ]);
+
+                            $this->historyModel->log(
+                                $inspectionId,
+                                'UPLOAD_IMAGE',
+                                null,
+                                'PENDING',
+                                (int)$user['id'],
+                                'Tải ảnh bề mặt lên hệ thống kiểm tra'
+                            );
+                        }
+
+                        // Gọi API sang dịch vụ Python AI và lưu kết quả vào đúng $inspectionId
+                        $outcome = $this->runAiAndPersist(
+                            $inspectionId,
+                            $targetUploadPath,
+                            $productCode,
+                            $confThreshold,
+                            $enhanceContrast,
+                            $resultsDir
+                        );
+
+                        if ($outcome['success']) {
+                            header("Location: index.php?page=inspection_detail&id={$inspectionId}&status=success");
+                            exit;
+                        }
+
+                        header("Location: index.php?page=inspection_detail&id={$inspectionId}&warning=" . urlencode($outcome['error']));
+                        exit;
+                    } else {
+                        $error = 'Không thể lưu tệp ảnh tải lên máy chủ.';
+                    }
                 }
             }
         }
 
+        $batchModel = new BatchModel();
+        $activeBatches = $batchModel->getActiveBatchCodes();
+
         require __DIR__ . '/../../templates/inspection/create.php';
+    }
+
+    /**
+     * Kiểm định hàng loạt nhiều ảnh cùng lúc (tối đa 10 ảnh/lần)
+     */
+    public function batchCreate(): void
+    {
+        $user = AuthController::requireAuth();
+        $batchModel = new BatchModel();
+        $activeBatches = $batchModel->getActiveBatchCodes();
+        $error = null;
+        $batchResults = [];
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF). Vui lòng tải lại trang.';
+            } else {
+                $prefixCode = trim($_POST['code_prefix'] ?? 'PROD');
+                $batchNo = trim($_POST['batch_no'] ?? '');
+                $rawThreshold = trim($_POST['confidence_threshold'] ?? '0.45');
+                $confThreshold = is_numeric($rawThreshold) ? (float)$rawThreshold : 0.45;
+                $enhanceContrast = isset($_POST['enhance_contrast']);
+
+                if (!preg_match('/^[A-Za-z0-9._-]{1,40}$/', $prefixCode)) {
+                    $error = 'Tiền tố mã sản phẩm chỉ gồm chữ, số, dấu (- _ .) và dài tối đa 40 ký tự.';
+                } elseif ($confThreshold < 0.05 || $confThreshold > 0.99) {
+                    $error = 'Ngưỡng tin cậy phải nằm trong khoảng 0.05 – 0.99.';
+                } elseif (empty($_FILES['surface_images']['name'][0])) {
+                    $error = 'Vui lòng chọn ít nhất 1 tệp ảnh bề mặt.';
+                } else {
+                    $files = $_FILES['surface_images'];
+                    $totalFiles = count($files['name']);
+                    if ($totalFiles > 10) {
+                        $error = 'Mỗi lượt chỉ cho phép kiểm định tối đa 10 ảnh để tránh quá tải máy chủ.';
+                    } else {
+                        $uploadDir = __DIR__ . '/../../public/storage/uploads/';
+                        $resultsDir = __DIR__ . '/../../public/storage/results/';
+                        if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+                        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
+                        $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+
+                        for ($i = 0; $i < $totalFiles; $i++) {
+                            $singleFile = [
+                                'name'     => $files['name'][$i],
+                                'type'     => $files['type'][$i],
+                                'tmp_name' => $files['tmp_name'][$i],
+                                'error'    => $files['error'][$i],
+                                'size'     => $files['size'][$i],
+                            ];
+                            $productCode = $prefixCode . '-' . date('His') . '-' . str_pad((string)($i + 1), 2, '0', STR_PAD_LEFT);
+                            $validation = SecurityHelper::validateUploadedImage($singleFile, $maxUploadBytes);
+
+                            if (!$validation['valid']) {
+                                $batchResults[] = [
+                                    'filename'     => $singleFile['name'],
+                                    'product_code' => $productCode,
+                                    'status'       => 'SKIPPED',
+                                    'id'           => null,
+                                    'note'         => $validation['error'],
+                                ];
+                                continue;
+                            }
+
+                            $uniqueName = 'img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(16)) . '.' . $validation['ext'];
+                            $targetUploadPath = $uploadDir . $uniqueName;
+                            if (!move_uploaded_file($singleFile['tmp_name'], $targetUploadPath)) {
+                                $batchResults[] = [
+                                    'filename'     => $singleFile['name'],
+                                    'product_code' => $productCode,
+                                    'status'       => 'ERROR',
+                                    'id'           => null,
+                                    'note'         => 'Không thể lưu tệp ảnh vào storage.',
+                                ];
+                                continue;
+                            }
+
+                            $inspectionId = $this->productModel->create([
+                                'product_code'   => $productCode,
+                                'batch_no'       => $batchNo ?: null,
+                                'original_image' => 'storage/uploads/' . $uniqueName,
+                                'operator_id'    => $user['id'],
+                                'operator_note'  => 'Kiểm định hàng loạt từ file: ' . $singleFile['name'],
+                            ]);
+
+                            $this->historyModel->log(
+                                $inspectionId,
+                                'UPLOAD_IMAGE',
+                                null,
+                                'PENDING',
+                                (int)$user['id'],
+                                'Tải ảnh kiểm định hàng loạt'
+                            );
+
+                            $outcome = $this->runAiAndPersist(
+                                $inspectionId,
+                                $targetUploadPath,
+                                $productCode,
+                                $confThreshold,
+                                $enhanceContrast,
+                                $resultsDir
+                            );
+
+                            $savedRow = $this->productModel->getById($inspectionId);
+                            $batchResults[] = [
+                                'filename'     => $singleFile['name'],
+                                'product_code' => $productCode,
+                                'status'       => $savedRow['final_status'] ?? 'PENDING',
+                                'id'           => $inspectionId,
+                                'note'         => $outcome['success'] ? ('Phát hiện ' . (int)($savedRow['defect_count'] ?? 0) . ' lỗi') : $outcome['error'],
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+
+        require __DIR__ . '/../../templates/inspection/batch.php';
     }
 
     /**
@@ -195,6 +321,11 @@ class InspectionController
             exit;
         }
 
+        if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            http_response_code(403);
+            die('Yêu cầu không hợp lệ (CSRF). Vui lòng quay lại và tải lại trang.');
+        }
+
         $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
         $inspection = $this->productModel->getById($id);
 
@@ -203,9 +334,15 @@ class InspectionController
             exit;
         }
 
-        $imageAbsPath = __DIR__ . '/../../public/' . ltrim($inspection['original_image'], '/');
+        $storageRoot = realpath(__DIR__ . '/../../public/storage');
+        $imageAbsPath = realpath(__DIR__ . '/../../public/' . ltrim($inspection['original_image'], '/'));
+        if (!$storageRoot || !$imageAbsPath || !str_starts_with($imageAbsPath, $storageRoot)) {
+            header("Location: index.php?page=inspection_detail&id={$id}&warning=" . urlencode('Đường dẫn tệp ảnh gốc không hợp lệ.'));
+            exit;
+        }
+
         $resultsDir = __DIR__ . '/../../public/storage/results/';
-        if (!is_dir($resultsDir)) mkdir($resultsDir, 0777, true);
+        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
 
         $confThreshold = isset($_POST['confidence_threshold']) && is_numeric($_POST['confidence_threshold'])
             ? (float)$_POST['confidence_threshold']
@@ -317,39 +454,41 @@ class InspectionController
         $message = null;
         $overrideError = null;
 
-        // Đánh dấu vùng lỗi dương tính giả (False Positive)
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['toggle_fp_defect_id'])) {
-            $defectId = (int)$_POST['toggle_fp_defect_id'];
-            $newFpState = ((int)($_POST['new_fp_state'] ?? 0)) === 1;
-            if ($this->productModel->toggleDefectFalsePositive($defectId, $id, $newFpState)) {
-                $this->historyModel->log(
-                    $id,
-                    'MARK_FALSE_POSITIVE',
-                    null,
-                    null,
-                    (int)$user['id'],
-                    ($newFpState ? 'Đánh dấu' : 'Bỏ đánh dấu') . " vùng lỗi #{$defectId} là dương tính giả"
-                );
-                $message = "Đã cập nhật trạng thái dương tính giả cho vùng lỗi #{$defectId}.";
-            }
-        }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $overrideError = 'Phiên làm việc không hợp lệ (CSRF). Vui lòng tải lại trang trước khi lưu.';
+            } elseif (isset($_POST['toggle_fp_defect_id'])) {
+                $defectId = (int)$_POST['toggle_fp_defect_id'];
+                $newFpState = ((int)($_POST['new_fp_state'] ?? 0)) === 1;
+                if ($this->productModel->toggleDefectFalsePositive($defectId, $id, $newFpState)) {
+                    $this->historyModel->log(
+                        $id,
+                        'MARK_FALSE_POSITIVE',
+                        null,
+                        null,
+                        (int)$user['id'],
+                        ($newFpState ? 'Đánh dấu' : 'Bỏ đánh dấu') . " vùng lỗi #{$defectId} là dương tính giả"
+                    );
+                    $message = "Đã cập nhật trạng thái dương tính giả cho vùng lỗi #{$defectId}.";
+                }
+            } elseif (isset($_POST['override_status'])) {
+                $newStatus = $_POST['override_status'];
+                $reason = mb_substr(trim($_POST['override_reason'] ?? ''), 0, 1000);
 
-        // Xử lý QC override nhãn (Đạt / Lỗi)
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['override_status'])) {
-            $newStatus = $_POST['override_status'];
-            $reason = trim($_POST['override_reason'] ?? '');
+                if (!in_array($user['role'] ?? '', ['qc_operator', 'qc_lead', 'admin'], true)) {
+                    $overrideError = 'Tài khoản của bạn không có quyền chỉnh sửa nhãn kiểm định.';
+                } elseif (!in_array($newStatus, ['OK', 'DEFECT'], true)) {
+                    $overrideError = 'Trạng thái chọn không hợp lệ (chỉ chấp nhận OK hoặc DEFECT).';
+                } elseif ($reason === '') {
+                    $overrideError = 'Vui lòng nhập lý do chỉnh sửa nhãn để lưu vào lịch sử kiểm toán.';
+                } else {
+                    $prevStatus = $inspection['final_status'];
+                    $this->productModel->updateFinalStatus($id, $newStatus, (int)$user['id'], $reason);
+                    $this->historyModel->log($id, 'LABEL_OVERRIDE', $prevStatus, $newStatus, (int)$user['id'], $reason);
 
-            if (!in_array($newStatus, ['OK', 'DEFECT'], true)) {
-                $overrideError = 'Trạng thái chọn không hợp lệ (chỉ chấp nhận OK hoặc DEFECT).';
-            } elseif ($reason === '') {
-                $overrideError = 'Vui lòng nhập lý do chỉnh sửa nhãn để lưu vào lịch sử kiểm toán.';
-            } else {
-                $prevStatus = $inspection['final_status'];
-                $this->productModel->updateFinalStatus($id, $newStatus, (int)$user['id'], $reason);
-                $this->historyModel->log($id, 'LABEL_OVERRIDE', $prevStatus, $newStatus, (int)$user['id'], $reason);
-
-                $message = "Đã cập nhật trạng thái kiểm định sang: {$newStatus}";
-                $inspection = $this->productModel->getById($id);
+                    $message = "Đã cập nhật trạng thái kiểm định sang: {$newStatus}";
+                    $inspection = $this->productModel->getById($id);
+                }
             }
         }
 

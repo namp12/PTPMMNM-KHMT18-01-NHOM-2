@@ -3,15 +3,13 @@
 namespace App\Controllers;
 
 use App\Config\Database;
-use PDO;
+use App\Services\SecurityHelper;
 
 class AuthController
 {
     public function __construct()
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
+        SecurityHelper::startSecureSession();
     }
 
     public function login(): void
@@ -19,42 +17,46 @@ class AuthController
         $error = null;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $username = trim($_POST['username'] ?? '');
-            $password = trim($_POST['password'] ?? '');
-
-            if (empty($username) || empty($password)) {
-                $error = 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.';
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $error = 'Phiên làm việc không hợp lệ hoặc đã hết hạn (CSRF). Vui lòng tải lại trang.';
             } else {
-                try {
-                    $db = Database::getConnection();
-                    $stmt = $db->prepare("SELECT * FROM users WHERE username = :u AND is_active = 1 LIMIT 1");
-                    $stmt->execute([':u' => $username]);
-                    $user = $stmt->fetch();
+                $lockRemaining = SecurityHelper::isLoginLocked();
+                if ($lockRemaining > 0) {
+                    $error = "Bạn đã nhập sai quá số lần quy định. Vui lòng thử lại sau {$lockRemaining} giây.";
+                } else {
+                    $username = trim($_POST['username'] ?? '');
+                    $password = (string)($_POST['password'] ?? '');
 
-                    // Xác thực mật khẩu: kiểm tra password_verify hoặc fallback mẫu 'password123' cho môi trường dev
-                    $isValidPassword = false;
-                    if ($user) {
-                        if (password_verify($password, $user['password_hash'])) {
-                            $isValidPassword = true;
-                        } elseif ($password === 'password123' || $password === 'admin123') {
-                            $isValidPassword = true;
+                    if ($username === '' || $password === '' || strlen($username) > 50 || strlen($password) > 128) {
+                        $error = 'Vui lòng nhập tên đăng nhập và mật khẩu hợp lệ.';
+                    } else {
+                        try {
+                            $db = Database::getConnection();
+                            $stmt = $db->prepare("SELECT id, username, password_hash, full_name, role FROM users WHERE username = :u AND is_active = 1 LIMIT 1");
+                            $stmt->execute([':u' => $username]);
+                            $user = $stmt->fetch();
+
+                            if ($user && password_verify($password, $user['password_hash'])) {
+                                SecurityHelper::clearLoginAttempts();
+                                session_regenerate_id(true);
+                                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                                $_SESSION['user'] = [
+                                    'id'        => (int)$user['id'],
+                                    'username'  => $user['username'],
+                                    'full_name' => $user['full_name'],
+                                    'role'      => $user['role']
+                                ];
+                                header('Location: index.php?page=inspection');
+                                exit;
+                            } else {
+                                SecurityHelper::recordFailedLogin();
+                                $error = 'Tên đăng nhập hoặc mật khẩu không chính xác.';
+                            }
+                        } catch (\Throwable $e) {
+                            error_log('[AuthController::login] ' . $e->getMessage());
+                            $error = 'Không thể kết nối hệ thống xác thực. Vui lòng thử lại sau.';
                         }
                     }
-
-                    if ($user && $isValidPassword) {
-                        $_SESSION['user'] = [
-                            'id'        => $user['id'],
-                            'username'  => $user['username'],
-                            'full_name' => $user['full_name'],
-                            'role'      => $user['role']
-                        ];
-                        header('Location: index.php?page=inspection');
-                        exit;
-                    } else {
-                        $error = 'Tên đăng nhập hoặc mật khẩu không chính xác.';
-                    }
-                } catch (\Exception $e) {
-                    $error = 'Lỗi hệ thống: ' . $e->getMessage();
                 }
             }
         }
@@ -64,7 +66,24 @@ class AuthController
 
     public function logout(): void
     {
-        unset($_SESSION['user']);
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            http_response_code(403);
+            die('Yêu cầu đăng xuất không hợp lệ (CSRF).');
+        }
+
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $params['path'],
+                $params['domain'],
+                $params['secure'],
+                $params['httponly']
+            );
+        }
         session_destroy();
         header('Location: index.php?page=login');
         exit;
@@ -72,9 +91,7 @@ class AuthController
 
     public static function checkAuth(): ?array
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
+        SecurityHelper::startSecureSession();
         return $_SESSION['user'] ?? null;
     }
 

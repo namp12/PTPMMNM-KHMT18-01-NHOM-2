@@ -1,7 +1,9 @@
+import hmac
+import re
 import time
 import logging
 from typing import Optional
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, status
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -27,13 +29,26 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=config.ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Accept", "X-API-Key"],
 )
 
 detector = SurfaceDefectDetector()
+
+PRODUCT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def verify_api_key(x_api_key: Optional[str] = Header(default=None)):
+    """Xác thực API Key nội bộ nếu biến môi trường AI_API_KEY được cấu hình."""
+    expected = config.AI_API_KEY
+    if expected:
+        if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="API Key không hợp lệ hoặc bị thiếu (X-API-Key)."
+            )
 
 
 @app.exception_handler(RequestValidationError)
@@ -91,7 +106,7 @@ def list_defect_classes():
     }
 
 
-@app.post("/v1/inspect", response_model=InspectResponse)
+@app.post("/v1/inspect", response_model=InspectResponse, dependencies=[Depends(verify_api_key)])
 async def inspect_surface(
     file: UploadFile = File(..., description="File ảnh bề mặt sản phẩm cần kiểm định"),
     product_code: str = Form(..., description="Mã sản phẩm"),
@@ -100,16 +115,25 @@ async def inspect_surface(
 ):
     """
     Endpoint chính tiếp nhận tệp ảnh tải lên (Multipart Form),
-    tiền xử lý bằng preprocess.py, suy luận lỗi và trả về JSON kèm ảnh khoanh vùng Base64.
+    kiểm tra an toàn kích thước/định dạng, tiền xử lý và suy luận lỗi.
     """
     start_time = time.time()
+    clean_code = (product_code or "").strip()
 
-    if not product_code or not product_code.strip():
+    if not clean_code:
         return _error_response(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "MISSING_FIELD",
             "product_code",
             "Trường 'product_code' không được để trống."
+        )
+
+    if not PRODUCT_CODE_PATTERN.match(clean_code):
+        return _error_response(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "INVALID_FORMAT",
+            "product_code",
+            "Trường 'product_code' chỉ cho phép chữ, số, dấu (- _ .) và tối đa 64 ký tự."
         )
 
     if confidence_threshold is not None and not (0.05 <= confidence_threshold <= 0.99):
@@ -120,7 +144,6 @@ async def inspect_surface(
             "Trường 'confidence_threshold' phải nằm trong khoảng từ 0.05 đến 0.99."
         )
 
-    # Kiểm tra định dạng file
     content_type = file.content_type or ""
     filename_lower = (file.filename or "").lower()
     valid_ext = filename_lower.endswith((".jpg", ".jpeg", ".png", ".bmp"))
@@ -134,13 +157,21 @@ async def inspect_surface(
         )
 
     try:
-        image_bytes = await file.read()
+        image_bytes = await file.read(config.MAX_UPLOAD_BYTES + 1)
         if len(image_bytes) == 0:
             return _error_response(
                 status.HTTP_400_BAD_REQUEST,
                 "EMPTY_FILE",
                 "file",
                 "Tệp ảnh tải lên có kích thước rỗng (0 bytes)."
+            )
+
+        if len(image_bytes) > config.MAX_UPLOAD_BYTES:
+            return _error_response(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                "FILE_TOO_LARGE",
+                "file",
+                f"Dung lượng tệp vượt quá giới hạn cho phép ({config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB)."
             )
 
         image = decode_image_bytes(image_bytes)
@@ -167,7 +198,7 @@ async def inspect_surface(
 
         return InspectResponse(
             success=True,
-            product_code=product_code.strip(),
+            product_code=clean_code,
             status=final_status,
             defect_count=defect_count,
             max_confidence=round(max_conf, 4),
@@ -179,27 +210,28 @@ async def inspect_surface(
         )
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Lỗi xử lý kiểm định: {str(e)}", exc_info=True)
+    except Exception:
+        logger.exception("Lỗi nội bộ khi xử lý kiểm định ảnh")
         return _error_response(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "INTERNAL_ERROR",
             "server",
-            f"Lỗi nội bộ dịch vụ AI: {str(e)}"
+            "Lỗi nội bộ dịch vụ AI trong quá trình xử lý ảnh."
         )
 
 
-@app.post("/v1/inspect-base64", response_model=InspectResponse)
+@app.post("/v1/inspect-base64", response_model=InspectResponse, dependencies=[Depends(verify_api_key)])
 async def inspect_surface_base64(payload: InspectBase64Request):
-    """Hỗ trợ kiểm định thông qua chuỗi JSON Base64 (tiện test nhanh bằng curl.exe)."""
+    """Hỗ trợ kiểm định thông qua chuỗi JSON Base64."""
     start_time = time.time()
+    clean_code = (payload.product_code or "").strip()
 
-    if not payload.product_code or not payload.product_code.strip():
+    if not clean_code or not PRODUCT_CODE_PATTERN.match(clean_code):
         return _error_response(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "MISSING_FIELD",
+            "INVALID_FORMAT",
             "product_code",
-            "Trường 'product_code' không được để trống."
+            "Trường 'product_code' không hợp lệ hoặc bị bỏ trống."
         )
 
     if payload.confidence_threshold is not None and not (0.05 <= payload.confidence_threshold <= 0.99):
@@ -208,6 +240,15 @@ async def inspect_surface_base64(payload: InspectBase64Request):
             "INVALID_RANGE",
             "confidence_threshold",
             "Trường 'confidence_threshold' phải nằm trong khoảng từ 0.05 đến 0.99."
+        )
+
+    max_b64_len = (config.MAX_UPLOAD_BYTES * 4) // 3 + 2048
+    if len(payload.image_base64) > max_b64_len:
+        return _error_response(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "image_base64",
+            "Dữ liệu Base64 vượt quá giới hạn dung lượng cho phép."
         )
 
     try:
@@ -234,7 +275,7 @@ async def inspect_surface_base64(payload: InspectBase64Request):
 
         return InspectResponse(
             success=True,
-            product_code=payload.product_code.strip(),
+            product_code=clean_code,
             status=final_status,
             defect_count=defect_count,
             max_confidence=round(max_conf, 4),
@@ -244,5 +285,11 @@ async def inspect_surface_base64(payload: InspectBase64Request):
             processing_time_ms=processing_time,
             message="Kiểm định bề mặt từ Base64 thành công"
         )
-    except Exception as e:
-        return _error_response(500, "INTERNAL_ERROR", "image_base64", f"Lỗi giải mã hoặc suy luận ảnh: {str(e)}")
+    except Exception:
+        logger.exception("Lỗi nội bộ khi xử lý kiểm định Base64")
+        return _error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            "image_base64",
+            "Không thể giải mã hoặc xử lý ảnh Base64."
+        )

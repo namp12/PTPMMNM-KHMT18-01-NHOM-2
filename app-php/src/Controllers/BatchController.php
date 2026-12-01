@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Models\BatchModel;
+use App\Services\SecurityHelper;
+
+class BatchController
+{
+    private BatchModel $batchModel;
+
+    public function __construct()
+    {
+        $this->batchModel = new BatchModel();
+    }
+
+    /**
+     * Quản lý danh sách Lô sản xuất & Danh mục khuyết tật
+     */
+    public function index(): void
+    {
+        $user = AuthController::requireAuth();
+        $message = null;
+        $error = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF). Vui lòng tải lại trang.';
+            } elseif (isset($_POST['create_batch'])) {
+                $batchNo = strtoupper(trim($_POST['batch_no'] ?? ''));
+                $materialType = trim($_POST['material_type'] ?? '');
+                $productionLine = strtoupper(trim($_POST['production_line'] ?? 'LINE-01'));
+                $shiftCode = $_POST['shift_code'] ?? 'CA-SANG';
+                $targetQty = max(1, (int)($_POST['target_quantity'] ?? 100));
+
+                if ($batchNo === '' || !preg_match('/^[A-Za-z0-9._-]{2,64}$/', $batchNo)) {
+                    $error = 'Mã lô chỉ gồm chữ, số, dấu (- _ .) và dài 2–64 ký tự.';
+                } elseif ($materialType === '' || mb_strlen($materialType) > 120) {
+                    $error = 'Vui lòng nhập loại vật liệu hợp lệ (tối đa 120 ký tự).';
+                } elseif (!in_array($shiftCode, ['CA-SANG', 'CA-CHIEU', 'CA-DEM'], true)) {
+                    $error = 'Ca làm việc không hợp lệ.';
+                } else {
+                    try {
+                        $this->batchModel->create([
+                            'batch_no'          => $batchNo,
+                            'material_type'     => $materialType,
+                            'production_line'   => $productionLine ?: 'LINE-01',
+                            'shift_code'        => $shiftCode,
+                            'target_quantity'   => $targetQty,
+                            'inspector_lead_id' => (int)$user['id'],
+                        ]);
+                        $message = "Đã tạo lô sản xuất mới: {$batchNo}";
+                    } catch (\Throwable $e) {
+                        error_log('[BatchController::create] ' . $e->getMessage());
+                        $error = 'Không thể tạo lô mới (mã lô có thể đã tồn tại).';
+                    }
+                }
+            } elseif (isset($_POST['update_batch_status'])) {
+                $batchId = (int)($_POST['batch_id'] ?? 0);
+                $newStatus = $_POST['new_status'] ?? '';
+                if (!in_array($newStatus, ['IN_PROGRESS', 'COMPLETED', 'HOLD'], true)) {
+                    $error = 'Trạng thái lô không hợp lệ.';
+                } else {
+                    $this->batchModel->updateStatus($batchId, $newStatus);
+                    $message = "Đã cập nhật trạng thái lô #{$batchId} sang {$newStatus}.";
+                }
+            } elseif (isset($_POST['evaluate_hold_batch'])) {
+                $batchNo = trim($_POST['batch_no'] ?? '');
+                $maxPct = (float)($_POST['max_defect_pct'] ?? 10.0);
+                $maxPct = max(1.0, min(100.0, $maxPct));
+                $res = $this->batchModel->evaluateBatchHold($batchNo, $maxPct);
+                $rate = number_format((float)($res['defect_rate_pct'] ?? 0), 2);
+                $message = "Đã kiểm tra lô {$batchNo}: tỷ lệ lỗi hiện tại {$rate}% (ngưỡng cho phép {$maxPct}%).";
+            }
+        }
+
+        $batches = $this->batchModel->getAllWithStats();
+        $defectCatalog = $this->batchModel->getDefectCatalog();
+
+        require __DIR__ . '/../../templates/batch/index.php';
+    }
+}

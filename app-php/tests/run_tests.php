@@ -7,14 +7,18 @@
 require_once __DIR__ . '/../src/Config/Database.php';
 require_once __DIR__ . '/../src/Models/ProductModel.php';
 require_once __DIR__ . '/../src/Models/HistoryModel.php';
+require_once __DIR__ . '/../src/Models/BatchModel.php';
 require_once __DIR__ . '/../src/Services/PythonAiClient.php';
+require_once __DIR__ . '/../src/Services/SecurityHelper.php';
 require_once __DIR__ . '/../src/Controllers/AuthController.php';
 require_once __DIR__ . '/../src/Controllers/InspectionController.php';
+require_once __DIR__ . '/../src/Controllers/BatchController.php';
 
 use App\Config\Database;
 use App\Models\ProductModel;
 use App\Models\HistoryModel;
 use App\Services\PythonAiClient;
+use App\Services\SecurityHelper;
 
 echo "=== BẮT ĐẦU KIỂM THỬ HỆ THỐNG PHP (ĐỀ 23) ===\n\n";
 
@@ -22,9 +26,12 @@ $classes = [
     App\Config\Database::class,
     App\Models\ProductModel::class,
     App\Models\HistoryModel::class,
+    App\Models\BatchModel::class,
     App\Services\PythonAiClient::class,
+    App\Services\SecurityHelper::class,
     App\Controllers\AuthController::class,
     App\Controllers\InspectionController::class,
+    App\Controllers\BatchController::class,
 ];
 
 $passed = 0;
@@ -45,11 +52,22 @@ if (method_exists(ProductModel::class, 'findPendingByProductCode')
     && method_exists(ProductModel::class, 'getBatchQualitySummary')
     && method_exists(ProductModel::class, 'getDefectTypeStatistics')
     && method_exists(App\Controllers\InspectionController::class, 'retry')
+    && method_exists(App\Controllers\InspectionController::class, 'batchCreate')
     && method_exists(App\Controllers\InspectionController::class, 'dashboard')) {
     echo "[PASS] Pending deduplication, Retry AI & Dashboard analytics methods exist.\n";
     $passed++;
 } else {
     echo "[FAIL] Missing expected model or controller methods.\n";
+    $failed++;
+}
+
+// Kiểm tra chống CSV Formula Injection
+if (SecurityHelper::sanitizeCsvCell('=CMD|"/C calc"!A0') === "'=CMD|\"/C calc\"!A0"
+    && SecurityHelper::sanitizeCsvCell('STEEL-001') === 'STEEL-001') {
+    echo "[PASS] SecurityHelper::sanitizeCsvCell neutralizes formula payloads.\n";
+    $passed++;
+} else {
+    echo "[FAIL] SecurityHelper::sanitizeCsvCell failed.\n";
     $failed++;
 }
 

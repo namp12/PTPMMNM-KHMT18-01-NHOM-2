@@ -1,0 +1,18 @@
+# Tắt liệt kê danh mục thư mục
+Options -Indexes
+
+# Chặn truy cập trực tiếp các tệp cấu hình và tài liệu nhạy cảm nếu bị đặt nhầm
+<FilesMatch "^(\.env|\.git|composer\.(json|lock)|.*\.sql|.*\.md)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>

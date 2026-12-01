@@ -184,6 +184,7 @@ ob_start();
                             <td class="text-end">
                                 <?php if ($item['ai_status'] === 'PENDING' || $item['ai_status'] === 'ERROR'): ?>
                                     <form method="POST" action="index.php?page=inspection_retry" class="d-inline">
+                                        <?= \App\Services\SecurityHelper::csrfField() ?>
                                         <input type="hidden" name="id" value="<?= $item['id'] ?>">
                                         <button type="submit" class="btn btn-warning btn-sm me-1" title="Thử lại chấm AI">
                                             <i class="bi bi-arrow-clockwise"></i> Thử lại

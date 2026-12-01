@@ -25,6 +25,7 @@ $normalizedDefects = $normalizedDefects ?? [];
     <div class="d-flex gap-2">
         <?php if ($inspection['ai_status'] === 'PENDING' || $inspection['ai_status'] === 'ERROR'): ?>
             <form method="POST" action="index.php?page=inspection_retry">
+                <?= \App\Services\SecurityHelper::csrfField() ?>
                 <input type="hidden" name="id" value="<?= $inspection['id'] ?>">
                 <button type="submit" class="btn btn-warning btn-sm fw-semibold">
                     <i class="bi bi-arrow-clockwise me-1"></i> Thử lại chấm điểm AI
@@ -58,6 +59,7 @@ $normalizedDefects = $normalizedDefects ?? [];
                 (<?= htmlspecialchars($_GET['warning']) ?>). Hãy khởi động dịch vụ Python rồi bấm <strong>Thử lại chấm điểm AI</strong>.
             </div>
             <form method="POST" action="index.php?page=inspection_retry" class="mb-0">
+                <?= \App\Services\SecurityHelper::csrfField() ?>
                 <input type="hidden" name="id" value="<?= $inspection['id'] ?>">
                 <button type="submit" class="btn btn-sm btn-dark">
                     <i class="bi bi-arrow-clockwise me-1"></i> Thử lại ngay
@@ -73,6 +75,7 @@ $normalizedDefects = $normalizedDefects ?? [];
             Bản ghi này hiện đang ở trạng thái <strong>Chưa chấm</strong> bởi AI. Khi dịch vụ Python sẵn sàng, bạn có thể bấm nút thử lại để chấm và gắn kết quả vào đúng sản phẩm này.
         </div>
         <form method="POST" action="index.php?page=inspection_retry" class="mb-0">
+            <?= \App\Services\SecurityHelper::csrfField() ?>
             <input type="hidden" name="id" value="<?= $inspection['id'] ?>">
             <button type="submit" class="btn btn-sm btn-warning border-dark fw-semibold">
                 <i class="bi bi-arrow-clockwise me-1"></i> Thử lại chấm AI
@@ -229,6 +232,7 @@ $normalizedDefects = $normalizedDefects ?? [];
                                         </td>
                                         <td class="text-end">
                                             <form method="POST" action="index.php?page=inspection_detail&id=<?= $inspection['id'] ?>" class="d-inline">
+                                                <?= \App\Services\SecurityHelper::csrfField() ?>
                                                 <input type="hidden" name="toggle_fp_defect_id" value="<?= (int)$nd['id'] ?>">
                                                 <input type="hidden" name="new_fp_state" value="<?= !empty($nd['is_false_positive']) ? '0' : '1' ?>">
                                                 <button type="submit" class="btn btn-sm <?= !empty($nd['is_false_positive']) ? 'btn-secondary' : 'btn-outline-warning text-dark' ?>">
@@ -333,6 +337,7 @@ $normalizedDefects = $normalizedDefects ?? [];
                 </p>
 
                 <form id="qcOverrideForm" method="POST" action="index.php?page=inspection_detail&id=<?= $inspection['id'] ?>">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
                     <div class="mb-3">
                         <label class="form-label fw-semibold small">Chọn kết luận cuối cùng (Final Status):</label>
                         <div class="d-flex gap-3">

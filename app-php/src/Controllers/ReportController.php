@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Models\ProductModel;
+use App\Services\SecurityHelper;
 
 class ReportController
 {
@@ -14,7 +15,7 @@ class ReportController
     }
 
     /**
-     * Xuất danh sách kiểm định ra file CSV (RFC 4180 và chuẩn UTF-8 BOM cho Excel tiếng Việt)
+     * Xuất danh sách kiểm định ra file CSV (UTF-8 BOM cho Excel & chống CSV Formula Injection)
      */
     public function exportCsv(): void
     {
@@ -23,22 +24,18 @@ class ReportController
         $status = $_GET['status'] ?? null;
         $keyword = trim($_GET['keyword'] ?? '');
 
-        // Lấy toàn bộ bản ghi theo bộ lọc (không phân trang)
         $inspections = $this->productModel->getAll($status, $keyword, 1, 10000);
-
         $filename = "bao_cao_kiem_dinh_be_mat_" . date('Ymd_His') . ".csv";
 
         header('Content-Type: text/csv; charset=UTF-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('X-Content-Type-Options: nosniff');
         header('Pragma: no-cache');
         header('Expires: 0');
 
         $output = fopen('php://output', 'w');
-
-        // Ghi UTF-8 BOM để Microsoft Excel hiển thị đúng tiếng Việt có dấu
         fputs($output, "\xEF\xBB\xBF");
 
-        // Ghi dòng tiêu đề
         fputcsv($output, [
             'ID',
             'Mã sản phẩm',
@@ -55,17 +52,17 @@ class ReportController
 
         foreach ($inspections as $row) {
             fputcsv($output, [
-                $row['id'],
-                $row['product_code'],
-                $row['batch_no'] ?? 'N/A',
-                $row['ai_status'],
-                $row['final_status'],
-                $row['defect_count'],
-                $row['confidence_score'] !== null ? number_format($row['confidence_score'], 4) : 'N/A',
-                $row['model_version'] ?? 'N/A',
-                $row['operator_name'] ?? 'Hệ thống',
-                $row['operator_note'] ?? '',
-                $row['created_at']
+                (int)$row['id'],
+                SecurityHelper::sanitizeCsvCell($row['product_code']),
+                SecurityHelper::sanitizeCsvCell($row['batch_no'] ?? 'N/A'),
+                SecurityHelper::sanitizeCsvCell($row['ai_status']),
+                SecurityHelper::sanitizeCsvCell($row['final_status']),
+                (int)$row['defect_count'],
+                $row['confidence_score'] !== null ? number_format((float)$row['confidence_score'], 4) : 'N/A',
+                SecurityHelper::sanitizeCsvCell($row['model_version'] ?? 'N/A'),
+                SecurityHelper::sanitizeCsvCell($row['operator_name'] ?? 'Hệ thống'),
+                SecurityHelper::sanitizeCsvCell($row['operator_note'] ?? ''),
+                SecurityHelper::sanitizeCsvCell($row['created_at'])
             ]);
         }
 

@@ -50,6 +50,7 @@ $oldInput = $oldInput ?? [
                       enctype="multipart/form-data"
                       novalidate
                       @submit="submitting = true">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label for="product_code" class="form-label fw-semibold">Mã sản phẩm <span class="text-danger">*</span></label>
@@ -70,8 +71,14 @@ $oldInput = $oldInput ?? [
                                    class="form-control"
                                    id="batch_no"
                                    name="batch_no"
+                                   list="activeBatchList"
                                    value="<?= htmlspecialchars($oldInput['batch_no']) ?>"
                                    placeholder="VD: BATCH-2026-A1">
+                            <datalist id="activeBatchList">
+                                <?php foreach (($activeBatches ?? []) as $ab): ?>
+                                    <option value="<?= htmlspecialchars($ab['batch_no']) ?>"><?= htmlspecialchars($ab['material_type'] . ' (' . $ab['production_line'] . ')') ?></option>
+                                <?php endforeach; ?>
+                            </datalist>
                         </div>
                     </div>
 

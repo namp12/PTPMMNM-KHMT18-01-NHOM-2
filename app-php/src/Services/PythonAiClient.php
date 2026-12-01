@@ -10,12 +10,14 @@ class PythonAiClient
     private string $baseUrl;
     private int $timeout;
     private int $maxRetries;
+    private string $apiKey;
 
-    public function __construct(?string $baseUrl = null, int $timeout = 20, int $maxRetries = 2)
+    public function __construct(?string $baseUrl = null, int $timeout = 20, int $maxRetries = 2, ?string $apiKey = null)
     {
         $this->baseUrl = rtrim($baseUrl ?: (getenv('PYTHON_API_URL') ?: 'http://127.0.0.1:8000'), '/');
         $this->timeout = $timeout;
         $this->maxRetries = $maxRetries;
+        $this->apiKey = (string)($apiKey ?? (getenv('AI_API_KEY') ?: ''));
     }
 
     /**
@@ -61,6 +63,11 @@ class PythonAiClient
             $attempt++;
             $ch = curl_init();
 
+            $headers = ['Accept: application/json'];
+            if ($this->apiKey !== '') {
+                $headers[] = 'X-API-Key: ' . $this->apiKey;
+            }
+
             curl_setopt_array($ch, [
                 CURLOPT_URL => $endpoint,
                 CURLOPT_POST => true,
@@ -68,9 +75,7 @@ class PythonAiClient
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT => $this->timeout,
                 CURLOPT_CONNECTTIMEOUT => 5,
-                CURLOPT_HTTPHEADER => [
-                    'Accept: application/json'
-                ]
+                CURLOPT_HTTPHEADER => $headers
             ]);
 
             $responseBody = curl_exec($ch);

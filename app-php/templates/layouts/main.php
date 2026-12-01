@@ -46,7 +46,17 @@ $currentUser = \App\Controllers\AuthController::checkAuth();
                         </li>
                         <li class="nav-item">
                             <a class="nav-link <?= ($_GET['page'] ?? '') === 'inspection_create' ? 'active fw-bold' : '' ?>" href="index.php?page=inspection_create">
-                                <i class="bi bi-cloud-arrow-up-fill me-1"></i> Tải ảnh kiểm tra mới
+                                <i class="bi bi-cloud-arrow-up-fill me-1"></i> Tải ảnh kiểm tra
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link <?= ($_GET['page'] ?? '') === 'inspection_batch' ? 'active fw-bold' : '' ?>" href="index.php?page=inspection_batch">
+                                <i class="bi bi-images me-1"></i> Quét hàng loạt
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link <?= ($_GET['page'] ?? '') === 'batches' ? 'active fw-bold' : '' ?>" href="index.php?page=batches">
+                                <i class="bi bi-layers-fill me-1"></i> Lô &amp; Danh mục lỗi
                             </a>
                         </li>
                         <li class="nav-item">
@@ -61,9 +71,12 @@ $currentUser = \App\Controllers\AuthController::checkAuth();
                             <div class="text-white fw-semibold"><?= htmlspecialchars($currentUser['full_name']) ?></div>
                             <span class="badge bg-primary-subtle text-primary text-uppercase"><?= htmlspecialchars($currentUser['role']) ?></span>
                         </div>
-                        <a href="index.php?page=logout" class="btn btn-outline-light btn-sm" title="Đăng xuất">
-                            <i class="bi bi-box-arrow-right"></i> Thoát
-                        </a>
+                        <form method="POST" action="index.php?page=logout" class="m-0">
+                            <?= \App\Services\SecurityHelper::csrfField() ?>
+                            <button type="submit" class="btn btn-outline-light btn-sm" title="Đăng xuất">
+                                <i class="bi bi-box-arrow-right"></i> Thoát
+                            </button>
+                        </form>
                     </div>
                 <?php else: ?>
                     <div class="ms-auto">

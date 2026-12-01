@@ -31,8 +31,13 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 }
 
 use App\Controllers\AuthController;
+use App\Controllers\BatchController;
 use App\Controllers\InspectionController;
 use App\Controllers\ReportController;
+use App\Services\SecurityHelper;
+
+SecurityHelper::sendSecurityHeaders();
+SecurityHelper::startSecureSession();
 
 $page = $_GET['page'] ?? 'inspection';
 
@@ -63,6 +68,16 @@ try {
             $controller->create();
             break;
 
+        case 'inspection_batch':
+            $controller = new InspectionController();
+            $controller->batchCreate();
+            break;
+
+        case 'batches':
+            $controller = new BatchController();
+            $controller->index();
+            break;
+
         case 'inspection_detail':
             $controller = new InspectionController();
             $controller->detail();
@@ -83,6 +98,8 @@ try {
             exit;
     }
 } catch (\Throwable $e) {
+    error_log('[Router Error] ' . $e->getMessage());
+    $isDebug = strtolower((string)(getenv('APP_DEBUG') ?: 'false')) === 'true';
     http_response_code(500);
     ?>
     <!DOCTYPE html>
@@ -90,17 +107,21 @@ try {
     <head>
         <meta charset="UTF-8">
         <title>Lỗi hệ thống - Surface Defect Detection</title>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
     </head>
     <body class="bg-light p-5">
-        <div class="container max-w-750">
+        <div class="container" style="max-width: 700px;">
             <div class="card border-danger shadow-sm">
                 <div class="card-header bg-danger text-white">
                     <h5 class="mb-0">Hệ thống ghi nhận sự cố</h5>
                 </div>
                 <div class="card-body">
-                    <p class="text-danger fw-bold"><?= htmlspecialchars($e->getMessage()) ?></p>
-                    <p class="text-muted small">Vui lòng kiểm tra kết nối cơ sở dữ liệu MySQL hoặc tệp cấu hình .env.</p>
+                    <?php if ($isDebug): ?>
+                        <p class="text-danger fw-bold"><?= htmlspecialchars($e->getMessage()) ?></p>
+                    <?php else: ?>
+                        <p class="text-danger fw-bold">Đã xảy ra lỗi nội bộ trong quá trình xử lý yêu cầu.</p>
+                    <?php endif; ?>
+                    <p class="text-muted small">Vui lòng kiểm tra kết nối MySQL, tệp cấu hình <code>.env</code> hoặc nhật ký lỗi máy chủ.</p>
                     <a href="index.php" class="btn btn-outline-secondary btn-sm">Quay về trang chủ</a>
                 </div>
             </div>

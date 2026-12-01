@@ -21,11 +21,13 @@ ob_start();
                 <?php endif; ?>
 
                 <form method="POST" action="index.php?page=login">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+
                     <div class="mb-3">
                         <label for="username" class="form-label fw-semibold small">Tên đăng nhập</label>
                         <div class="input-group">
                             <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
-                            <input type="text" class="form-control" id="username" name="username" placeholder="qc_operator" required autofocus>
+                            <input type="text" class="form-control" id="username" name="username" maxlength="50" autocomplete="username" placeholder="Nhập tài khoản QC" required autofocus>
                         </div>
                     </div>
 
@@ -33,7 +35,7 @@ ob_start();
                         <label for="password" class="form-label fw-semibold small">Mật khẩu</label>
                         <div class="input-group">
                             <span class="input-group-text bg-light"><i class="bi bi-key"></i></span>
-                            <input type="password" class="form-control" id="password" name="password" placeholder="••••••••" required>
+                            <input type="password" class="form-control" id="password" name="password" maxlength="128" autocomplete="current-password" placeholder="••••••••" required>
                         </div>
                     </div>
 
@@ -42,11 +44,9 @@ ob_start();
                     </button>
                 </form>
 
-                <div class="mt-4 p-3 bg-light rounded small text-muted">
-                    <div class="fw-bold mb-1"><i class="bi bi-info-circle me-1"></i> Tài khoản chạy thử nghiệm:</div>
-                    <div>QC Operator: <code>qc_operator</code> / <code>password123</code></div>
-                    <div>QC Lead: <code>qc_lead</code> / <code>password123</code></div>
-                    <div>Quản trị: <code>admin</code> / <code>admin123</code></div>
+                <div class="mt-4 p-3 bg-light rounded small text-muted text-center">
+                    <i class="bi bi-lock-fill me-1"></i>
+                    Phiên đăng nhập được bảo vệ bằng CSRF Token, HttpOnly Cookie và khóa tạm sau nhiều lần nhập sai.
                 </div>
             </div>
         </div>
