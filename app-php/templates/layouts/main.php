@@ -1,174 +1,325 @@
 <?php
 $currentUser = \App\Controllers\AuthController::checkAuth();
-$currentPage = $_GET['page'] ?? 'inspection';
+$currentPage = (string)($_GET['page'] ?? ($currentUser ? 'dashboard' : 'login'));
+$pageHeading = (string)($pageTitle ?? 'Surface Defect QC');
+$isAdmin = ($currentUser['role'] ?? '') === 'admin';
+$userInitial = mb_strtoupper(mb_substr((string)($currentUser['full_name'] ?? 'U'), 0, 1, 'UTF-8'), 'UTF-8');
+
+$navPrimary = [
+    [
+        'id' => 'dashboard',
+        'href' => 'index.php?page=dashboard',
+        'icon' => 'bi-grid-1x2-fill',
+        'label' => 'Tổng quan QC',
+        'match' => ['dashboard'],
+    ],
+    [
+        'id' => 'inspection',
+        'href' => 'index.php?page=inspection',
+        'icon' => 'bi-layers-fill',
+        'label' => 'Lịch sử kiểm định',
+        'match' => ['inspection', 'inspection_detail', 'inspection_print'],
+    ],
+    [
+        'id' => 'inspection_create',
+        'href' => 'index.php?page=inspection_create',
+        'icon' => 'bi-plus-square-fill',
+        'label' => 'Kiểm định đơn lẻ',
+        'match' => ['inspection_create'],
+    ],
+    [
+        'id' => 'inspection_batch',
+        'href' => 'index.php?page=inspection_batch',
+        'icon' => 'bi-images',
+        'label' => 'Kiểm định hàng loạt',
+        'match' => ['inspection_batch'],
+    ],
+    [
+        'id' => 'inspection_camera',
+        'href' => 'index.php?page=inspection_camera',
+        'icon' => 'bi-camera-video-fill',
+        'label' => 'Camera Realtime',
+        'match' => ['inspection_camera'],
+    ],
+];
+
+$navManage = [
+    [
+        'id' => 'batches',
+        'href' => 'index.php?page=batches',
+        'icon' => 'bi-boxes',
+        'label' => 'Lô sản xuất & Hold',
+        'match' => ['batches'],
+    ],
+    [
+        'id' => 'models',
+        'href' => 'index.php?page=models',
+        'icon' => 'bi-cpu-fill',
+        'label' => 'Mô hình AI & Active Learning',
+        'match' => ['models'],
+    ],
+];
+
+if ($isAdmin) {
+    $navManage[] = [
+        'id' => 'users',
+        'href' => 'index.php?page=users',
+        'icon' => 'bi-people-fill',
+        'label' => 'Nhân sự & Phân quyền',
+        'match' => ['users'],
+    ];
+}
 ?>
 <!DOCTYPE html>
-<html lang="vi" x-data="{ theme: localStorage.getItem('qc_theme') || 'light' }" :data-bs-theme="theme">
+<html lang="vi" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= $pageTitle ?? 'Hệ thống Kiểm định Lỗi Bề mặt (QC AI)' ?></title>
-    <!-- Bootstrap 5 CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css">
-    <!-- Custom CSS -->
-    <link rel="stylesheet" href="assets/css/style.css">
-    <!-- Chart.js & Alpine.js (CDN - không cần build step) -->
+    <title><?= htmlspecialchars($pageHeading, ENT_QUOTES, 'UTF-8') ?> — Surface Defect QC</title>
+
+    <script>
+        (function () {
+            var savedTheme = localStorage.getItem('qc_theme') || 'light';
+            document.documentElement.setAttribute('data-bs-theme', savedTheme);
+        })();
+    </script>
+
+    <!-- Typography: Fira Sans & Fira Code -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap 5.3 + Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css" rel="stylesheet">
+
+    <!-- Design System Styles -->
+    <link href="assets/css/style.css?v=3.0" rel="stylesheet">
+
+    <!-- Chart.js & Alpine.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>
-<body>
-    <!-- Top Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-dark navbar-qc sticky-top shadow-sm py-2">
-        <div class="container-fluid px-4">
-            <a class="navbar-brand navbar-brand-factory d-flex align-items-center gap-2" href="index.php?page=dashboard">
-                <span class="bg-primary bg-gradient text-white rounded-3 px-2 py-1 d-inline-flex align-items-center">
-                    <i class="bi bi-cpu-fill fs-5"></i>
+<body x-data="qcShell()" @keydown.escape.window="sidebarOpen = false">
+
+<?php if ($currentUser): ?>
+<div class="qc-app" :class="{ 'sidebar-open': sidebarOpen, 'sidebar-collapsed': sidebarCollapsed }">
+    <!-- Mobile Backdrop -->
+    <div class="qc-sidebar-backdrop" @click="sidebarOpen = false" aria-hidden="true"></div>
+
+    <!-- Fixed Collapsible Left Sidebar -->
+    <aside class="qc-sidebar no-print" aria-label="Điều hướng chính">
+        <div class="qc-sidebar-brand">
+            <a href="index.php?page=dashboard" class="qc-brand-link" title="Surface Defect QC">
+                <span class="qc-brand-mark"><i class="bi bi-eye-fill"></i></span>
+                <span class="qc-brand-text">
+                    <span class="qc-brand-title">Surface QC</span>
+                    <span class="qc-brand-sub">YOLOv8 Vision</span>
                 </span>
-                <span>SURFACE DEFECT QC</span>
-                <span class="badge bg-white bg-opacity-10 text-info border border-info-subtle" style="font-size: 0.65rem;">v1.0</span>
             </a>
-
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navMenu">
-                <span class="navbar-toggler-icon"></span>
+            <button type="button" class="qc-icon-btn d-lg-none" @click="sidebarOpen = false" aria-label="Đóng menu">
+                <i class="bi bi-x-lg"></i>
             </button>
+        </div>
 
-            <div class="collapse navbar-collapse" id="navMenu">
-                <?php if ($currentUser): ?>
-                    <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3 gap-1">
-                        <li class="nav-item">
-                            <a class="nav-link <?= $currentPage === 'dashboard' ? 'active fw-semibold' : '' ?>" href="index.php?page=dashboard">
-                                <i class="bi bi-bar-chart-line-fill me-1"></i> Dashboard
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link <?= in_array($currentPage, ['inspection', 'inspection_detail'], true) ? 'active fw-semibold' : '' ?>" href="index.php?page=inspection">
-                                <i class="bi bi-grid-3x3-gap me-1"></i> Danh sách
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link <?= $currentPage === 'inspection_create' ? 'active fw-semibold' : '' ?>" href="index.php?page=inspection_create">
-                                <i class="bi bi-cloud-arrow-up-fill me-1"></i> Quét ảnh
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link <?= $currentPage === 'inspection_batch' ? 'active fw-semibold' : '' ?>" href="index.php?page=inspection_batch">
-                                <i class="bi bi-images me-1"></i> Hàng loạt
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link <?= $currentPage === 'inspection_camera' ? 'active fw-semibold' : '' ?>" href="index.php?page=inspection_camera">
-                                <i class="bi bi-camera-video-fill me-1"></i> Camera
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link <?= $currentPage === 'batches' ? 'active fw-semibold' : '' ?>" href="index.php?page=batches">
-                                <i class="bi bi-layers-fill me-1"></i> Lô &amp; Lỗi
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link <?= $currentPage === 'models' ? 'active fw-semibold' : '' ?>" href="index.php?page=models">
-                                <i class="bi bi-cpu me-1"></i> Mô hình AI
-                            </a>
-                        </li>
-                        <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
-                            <li class="nav-item">
-                                <a class="nav-link <?= $currentPage === 'users' ? 'active fw-semibold' : '' ?>" href="index.php?page=users">
-                                    <i class="bi bi-people-fill me-1"></i> Tài khoản
-                                </a>
-                            </li>
-                        <?php endif; ?>
-                        <li class="nav-item">
-                            <a class="nav-link" href="index.php?page=export_csv" target="_blank">
-                                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Xuất CSV
-                            </a>
-                        </li>
-                    </ul>
+        <nav class="qc-sidebar-nav">
+            <div class="qc-nav-group-label">Vận hành QC</div>
+            <?php foreach ($navPrimary as $item): ?>
+                <?php $isActive = in_array($currentPage, $item['match'], true); ?>
+                <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
+                   class="qc-nav-link <?= $isActive ? 'active' : '' ?>"
+                   title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
+                   <?= $isActive ? 'aria-current="page"' : '' ?>>
+                    <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                    <span class="qc-nav-label"><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                </a>
+            <?php endforeach; ?>
 
-                    <div class="d-flex align-items-center gap-3 flex-wrap">
-                        <!-- Live Python AI Status Indicator (Alpine.js) -->
-                        <div x-data="{
-                                status: 'checking',
-                                modelLabel: 'Đang kiểm tra AI...',
-                                async check() {
-                                    this.status = 'checking';
-                                    try {
-                                        const res = await fetch('index.php?page=ai_health');
-                                        const data = await res.json();
-                                        if (data.status === 'healthy') {
-                                            this.status = 'online';
-                                            this.modelLabel = data.model_loaded ? 'AI Online (YOLOv8)' : 'AI Online (OpenCV Baseline)';
-                                        } else {
-                                            this.status = 'offline';
-                                            this.modelLabel = 'AI Offline';
-                                        }
-                                    } catch (e) {
-                                        this.status = 'offline';
-                                        this.modelLabel = 'AI Offline';
-                                    }
-                                }
-                             }"
-                             x-init="check()">
-                            <button type="button" class="ai-pill" @click="check()" title="Nhấn để kiểm tra lại kết nối dịch vụ Python AI">
-                                <span class="ai-dot"
-                                      :class="{
-                                        'ai-dot-online': status === 'online',
-                                        'ai-dot-offline': status === 'offline',
-                                        'ai-dot-checking': status === 'checking'
-                                      }"></span>
-                                <span x-text="modelLabel"></span>
-                            </button>
-                        </div>
+            <div class="qc-nav-group-label mt-2">Quản trị &amp; Dữ liệu</div>
+            <?php foreach ($navManage as $item): ?>
+                <?php $isActive = in_array($currentPage, $item['match'], true); ?>
+                <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
+                   class="qc-nav-link <?= $isActive ? 'active' : '' ?>"
+                   title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
+                   <?= $isActive ? 'aria-current="page"' : '' ?>>
+                    <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                    <span class="qc-nav-label"><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
 
-                        <!-- Dark / Light Theme Switcher -->
-                        <button type="button"
-                                class="ai-pill"
-                                @click="theme = (theme === 'dark' ? 'light' : 'dark'); localStorage.setItem('qc_theme', theme)"
-                                title="Chuyển chế độ Sáng / Tối">
-                            <i class="bi" :class="theme === 'dark' ? 'bi-sun-fill text-warning' : 'bi-moon-stars-fill text-info'"></i>
-                            <span x-text="theme === 'dark' ? 'Sáng' : 'Tối'"></span>
-                        </button>
-
-                        <div class="text-white-50 small text-end border-start border-secondary ps-3">
-                            <div class="text-white fw-semibold lh-1 mb-1"><?= htmlspecialchars($currentUser['full_name']) ?></div>
-                            <span class="badge bg-primary-subtle text-primary text-uppercase" style="font-size: 0.65rem;"><?= htmlspecialchars($currentUser['role']) ?></span>
-                        </div>
-
-                        <form method="POST" action="index.php?page=logout" class="m-0">
-                            <?= \App\Services\SecurityHelper::csrfField() ?>
-                            <button type="submit" class="btn btn-outline-light btn-sm" title="Đăng xuất">
-                                <i class="bi bi-box-arrow-right"></i> Thoát
-                            </button>
-                        </form>
-                    </div>
-                <?php else: ?>
-                    <div class="ms-auto">
-                        <a href="index.php?page=login" class="btn btn-primary btn-sm px-3">
-                            <i class="bi bi-person-fill me-1"></i> Đăng nhập QC
-                        </a>
-                    </div>
-                <?php endif; ?>
+        <div class="qc-sidebar-footer">
+            <div class="qc-user-card">
+                <span class="qc-avatar"><?= htmlspecialchars($userInitial, ENT_QUOTES, 'UTF-8') ?></span>
+                <div class="qc-user-meta">
+                    <div class="qc-user-name"><?= htmlspecialchars((string)($currentUser['full_name'] ?? $currentUser['username']), ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="qc-user-role"><?= htmlspecialchars((string)($currentUser['role'] ?? 'operator'), ENT_QUOTES, 'UTF-8') ?></div>
+                </div>
             </div>
         </div>
-    </nav>
+    </aside>
 
-    <!-- Main Content Slot -->
-    <main class="main-content py-4">
-        <div class="container-fluid px-4">
+    <!-- Main Workspace Column -->
+    <div class="qc-main">
+        <!-- Slim Sticky Topbar -->
+        <header class="qc-topbar no-print">
+            <div class="qc-topbar-left">
+                <button type="button"
+                        class="qc-icon-btn d-lg-none"
+                        @click="sidebarOpen = !sidebarOpen"
+                        aria-label="Mở thanh điều hướng">
+                    <i class="bi bi-list fs-5"></i>
+                </button>
+                <button type="button"
+                        class="qc-icon-btn d-none d-lg-inline-flex"
+                        @click="toggleCollapse()"
+                        aria-label="Thu gọn thanh bên"
+                        title="Thu gọn / Mở rộng menu">
+                    <i class="bi" :class="sidebarCollapsed ? 'bi-layout-sidebar' : 'bi-layout-sidebar-inset'"></i>
+                </button>
+                <span class="qc-topbar-title"><?= htmlspecialchars($pageHeading, ENT_QUOTES, 'UTF-8') ?></span>
+            </div>
+
+            <div class="qc-topbar-right">
+                <!-- Live AI Service Health Pill -->
+                <span class="ai-health-pill"
+                      :class="{ 'is-online': aiStatus === 'online', 'is-offline': aiStatus === 'offline' }"
+                      :title="aiTooltip">
+                    <span class="ai-health-dot"></span>
+                    <span x-text="aiLabel">AI: Đang kiểm tra</span>
+                </span>
+
+                <a href="index.php?page=inspection_create" class="btn btn-primary btn-sm d-none d-sm-inline-flex align-items-center gap-1">
+                    <i class="bi bi-plus-lg"></i>
+                    <span>Kiểm định mới</span>
+                </a>
+
+                <button type="button"
+                        class="qc-icon-btn"
+                        @click="toggleTheme()"
+                        aria-label="Đổi giao diện Sáng / Tối"
+                        title="Đổi giao diện Sáng / Tối">
+                    <i class="bi" :class="theme === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars-fill'"></i>
+                </button>
+
+                <div class="dropdown">
+                    <button class="qc-icon-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Tài khoản">
+                        <i class="bi bi-person-gear"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                        <li class="px-3 py-2 border-bottom">
+                            <div class="fw-semibold small"><?= htmlspecialchars((string)($currentUser['full_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                            <div class="text-muted font-mono" style="font-size: 0.72rem;">
+                                @<?= htmlspecialchars((string)($currentUser['username'] ?? ''), ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars((string)($currentUser['role'] ?? ''), ENT_QUOTES, 'UTF-8') ?>
+                            </div>
+                        </li>
+                        <li>
+                            <a class="dropdown-item small py-2" href="index.php?page=export_csv">
+                                <i class="bi bi-download me-2 text-muted"></i>Xuất báo cáo CSV
+                            </a>
+                        </li>
+                        <li><hr class="dropdown-divider my-1"></li>
+                        <li>
+                            <form method="POST" action="index.php?page=logout" class="m-0">
+                                <?= \App\Services\SecurityHelper::csrfField() ?>
+                                <button type="submit" class="dropdown-item small py-2 text-danger">
+                                    <i class="bi bi-box-arrow-right me-2"></i>Đăng xuất
+                                </button>
+                            </form>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </header>
+
+        <!-- Page Content -->
+        <main class="qc-content">
             <?= $content ?? '' ?>
-        </div>
+        </main>
+
+        <!-- Compact 3-Column Industrial QC Footer -->
+        <footer class="footer-qc no-print">
+            <div class="footer-qc-inner">
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-5">
+                        <div class="fw-semibold text-body d-flex align-items-center gap-2">
+                            <i class="bi bi-shield-check text-primary"></i>
+                            <span>Surface Defect Detection QC System</span>
+                        </div>
+                        <div class="mt-1">Hệ thống kiểm định ngoại quan bề mặt sản phẩm bằng thị giác máy tính (PHP 8 + YOLOv8 FastAPI).</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="d-flex flex-wrap gap-3">
+                            <a href="index.php?page=dashboard">Tổng quan</a>
+                            <a href="index.php?page=inspection">Lịch sử</a>
+                            <a href="index.php?page=batches">Lô sản xuất</a>
+                            <a href="index.php?page=models">Mô hình AI</a>
+                        </div>
+                    </div>
+                    <div class="col-md-3 text-md-end font-mono">
+                        <span>FIT4111 · Topic 23 · Nhóm 2</span>
+                    </div>
+                </div>
+            </div>
+        </footer>
+    </div>
+</div>
+<?php else: ?>
+    <!-- Guest / Login Full-Bleed Layout -->
+    <main class="min-vh-100">
+        <?= $content ?? '' ?>
     </main>
+<?php endif; ?>
 
-    <!-- Footer -->
-    <footer class="footer py-3 bg-white border-top text-center text-muted small mt-auto">
-        <div class="container">
-            <span>Đề tài 23: Nhận diện khuyết tật bề mặt sản phẩm &bull; Nhóm 2 - PTPMMNM &bull; PHP 8 + Bootstrap 5 + Alpine.js + Chart.js + FastAPI</span>
-        </div>
-    </footer>
-
-    <!-- Bootstrap 5 JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="assets/js/app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="assets/js/app.js?v=3.0"></script>
+<script>
+function qcShell() {
+    return {
+        sidebarOpen: false,
+        sidebarCollapsed: localStorage.getItem('qc_sidebar_collapsed') === '1',
+        theme: document.documentElement.getAttribute('data-bs-theme') || 'light',
+        aiStatus: 'checking',
+        aiLabel: 'AI: Kiểm tra...',
+        aiTooltip: 'Đang kiểm tra kết nối FastAPI YOLOv8',
+        init() {
+            if (document.querySelector('.ai-health-pill')) {
+                this.checkAiHealth();
+                setInterval(() => this.checkAiHealth(), 30000);
+            }
+        },
+        toggleCollapse() {
+            this.sidebarCollapsed = !this.sidebarCollapsed;
+            localStorage.setItem('qc_sidebar_collapsed', this.sidebarCollapsed ? '1' : '0');
+        },
+        toggleTheme() {
+            this.theme = this.theme === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-bs-theme', this.theme);
+            localStorage.setItem('qc_theme', this.theme);
+            window.dispatchEvent(new CustomEvent('qc-theme-changed', { detail: { theme: this.theme } }));
+        },
+        async checkAiHealth() {
+            try {
+                const res = await fetch('index.php?page=ai_health', { credentials: 'same-origin' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                if (data.status === 'healthy') {
+                    this.aiStatus = 'online';
+                    this.aiLabel = data.model_loaded ? 'AI: Online' : 'AI: Sẵn sàng';
+                    this.aiTooltip = 'FastAPI YOLOv8 đang hoạt động';
+                } else {
+                    this.aiStatus = 'offline';
+                    this.aiLabel = 'AI: Offline';
+                    this.aiTooltip = 'FastAPI AI chưa phản hồi';
+                }
+            } catch (err) {
+                this.aiStatus = 'offline';
+                this.aiLabel = 'AI: Offline';
+                this.aiTooltip = 'Không thể kết nối AI Service';
+            }
+        }
+    };
+}
+</script>
 </body>
 </html>

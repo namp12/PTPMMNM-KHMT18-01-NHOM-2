@@ -1,108 +1,127 @@
 <?php
-$pageTitle = "Quản lý Lô sản xuất & Danh mục Khuyết tật";
+$pageTitle = 'Lô sản xuất & Danh mục Khuyết tật';
 ob_start();
+$batches = $batches ?? [];
+$defectCatalog = $defectCatalog ?? [];
 ?>
 
-<div x-data="{ activeTab: 'batches', showCreateForm: false, statusFilter: 'ALL' }" class="pb-3">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+<div x-data="{ activeTab: 'batches', showCreateForm: false, statusFilter: 'ALL' }">
+    <div class="page-header">
         <div>
-            <h4 class="fw-bold mb-1"><i class="bi bi-layers-fill text-primary me-2"></i>Quản lý Lô sản xuất &amp; Danh mục Lỗi</h4>
-            <p class="text-muted small mb-0">Theo dõi tiến độ kiểm định theo lô, tự động tạm giữ lô (HOLD) khi vượt ngưỡng lỗi</p>
+            <div class="page-eyebrow">
+                <i class="bi bi-boxes"></i>
+                <span>Sản xuất &amp; Tiêu chuẩn QC</span>
+            </div>
+            <h1 class="page-title">Quản Lý Lô Sản Xuất &amp; Danh Mục Lỗi</h1>
+            <p class="page-subtitle">Theo dõi tiến độ kiểm định theo lô, tự động tạm giữ lô (HOLD) khi vượt ngưỡng lỗi</p>
         </div>
-        <div class="d-flex gap-2">
-            <button type="button" class="btn btn-primary btn-sm" @click="activeTab = 'batches'; showCreateForm = !showCreateForm">
-                <i class="bi bi-plus-circle me-1"></i> Tạo lô sản xuất mới
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3" @click="activeTab = 'batches'; showCreateForm = !showCreateForm">
+                <i class="bi bi-plus-circle"></i>
+                <span>Tạo lô mới</span>
             </button>
-            <a href="index.php?page=inspection_batch" class="btn btn-outline-primary btn-sm">
-                <i class="bi bi-images me-1"></i> Kiểm định hàng loạt
+            <a href="index.php?page=inspection_batch" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 px-3">
+                <i class="bi bi-images"></i>
+                <span>Quét hàng loạt</span>
             </a>
         </div>
     </div>
 
     <?php if (!empty($message)): ?>
-        <div class="alert alert-success alert-dismissible fade show">
-            <i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($message) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-check-circle-fill"></i>
+            <div><?= htmlspecialchars((string)$message, ENT_QUOTES, 'UTF-8') ?></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
         </div>
     <?php endif; ?>
 
     <?php if (!empty($error)): ?>
-        <div class="alert alert-danger alert-dismissible fade show">
-            <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($error) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <div><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
         </div>
     <?php endif; ?>
 
-    <!-- Tabs chuyển nhanh bằng Alpine.js -->
-    <ul class="nav nav-tabs mb-4">
-        <li class="nav-item">
-            <button type="button" class="nav-link" :class="activeTab === 'batches' ? 'active fw-bold' : ''" @click="activeTab = 'batches'">
+    <!-- Tab Navigation -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+        <div class="qc-filter-pills" role="tablist">
+            <button type="button"
+                    role="tab"
+                    class="qc-filter-pill border-0 bg-transparent"
+                    :class="activeTab === 'batches' ? 'active bg-body' : ''"
+                    @click="activeTab = 'batches'">
                 <i class="bi bi-box-seam me-1"></i> Lô sản xuất (<?= count($batches) ?>)
             </button>
-        </li>
-        <li class="nav-item">
-            <button type="button" class="nav-link" :class="activeTab === 'catalog' ? 'active fw-bold' : ''" @click="activeTab = 'catalog'">
+            <button type="button"
+                    role="tab"
+                    class="qc-filter-pill border-0 bg-transparent"
+                    :class="activeTab === 'catalog' ? 'active bg-body' : ''"
+                    @click="activeTab = 'catalog'">
                 <i class="bi bi-journal-medical me-1"></i> Danh mục 6 loại lỗi NEU-DET (<?= count($defectCatalog) ?>)
             </button>
-        </li>
-    </ul>
-
-    <!-- TAB 1: Lô sản xuất -->
-    <div x-show="activeTab === 'batches'">
-        <!-- Bộ lọc nhanh trạng thái lô -->
-        <div class="d-flex gap-2 mb-3 flex-wrap">
-            <button type="button" class="btn btn-sm" :class="statusFilter === 'ALL' ? 'btn-dark' : 'btn-outline-secondary'" @click="statusFilter = 'ALL'">Tất cả lô</button>
-            <button type="button" class="btn btn-sm" :class="statusFilter === 'IN_PROGRESS' ? 'btn-primary' : 'btn-outline-primary'" @click="statusFilter = 'IN_PROGRESS'">Đang chạy</button>
-            <button type="button" class="btn btn-sm" :class="statusFilter === 'COMPLETED' ? 'btn-success' : 'btn-outline-success'" @click="statusFilter = 'COMPLETED'">Hoàn tất</button>
-            <button type="button" class="btn btn-sm" :class="statusFilter === 'HOLD' ? 'btn-danger' : 'btn-outline-danger'" @click="statusFilter = 'HOLD'">Tạm giữ (HOLD)</button>
         </div>
 
-        <!-- Form tạo lô mới (collapsible) -->
-        <div class="card shadow-sm border-0 mb-4" x-show="showCreateForm" x-cloak>
-            <div class="card-header bg-white fw-bold py-3">
-                <i class="bi bi-plus-square text-primary me-1"></i> Khai báo lô sản xuất mới
+        <div class="qc-filter-pills" x-show="activeTab === 'batches'">
+            <button type="button" class="qc-filter-pill border-0 bg-transparent" :class="statusFilter === 'ALL' ? 'active bg-body' : ''" @click="statusFilter = 'ALL'">Tất cả</button>
+            <button type="button" class="qc-filter-pill border-0 bg-transparent" :class="statusFilter === 'IN_PROGRESS' ? 'active bg-body' : ''" @click="statusFilter = 'IN_PROGRESS'">Đang chạy</button>
+            <button type="button" class="qc-filter-pill border-0 bg-transparent" :class="statusFilter === 'COMPLETED' ? 'active bg-body' : ''" @click="statusFilter = 'COMPLETED'">Hoàn tất</button>
+            <button type="button" class="qc-filter-pill border-0 bg-transparent" :class="statusFilter === 'HOLD' ? 'active bg-body' : ''" @click="statusFilter = 'HOLD'">Tạm giữ (HOLD)</button>
+        </div>
+    </div>
+
+    <!-- TAB 1: Production Batches -->
+    <div x-show="activeTab === 'batches'">
+        <!-- Collapsible Create Batch Form -->
+        <div class="qc-card mb-4" x-show="showCreateForm" x-cloak style="border-top: 3px solid var(--qc-accent);">
+            <div class="qc-card-header">
+                <h2 class="qc-card-title">
+                    <i class="bi bi-plus-square text-primary"></i>
+                    <span>Khai báo lô sản xuất mới</span>
+                </h2>
+                <button type="button" class="btn-close" aria-label="Đóng" @click="showCreateForm = false"></button>
             </div>
-            <div class="card-body">
+            <div class="qc-card-body">
                 <form method="POST" action="index.php?page=batches" class="row g-3">
                     <?= \App\Services\SecurityHelper::csrfField() ?>
                     <input type="hidden" name="create_batch" value="1">
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold small">Mã lô <span class="text-danger">*</span></label>
-                        <input type="text" name="batch_no" class="form-control" placeholder="BATCH-2026-E1" required>
+                        <label class="form-label" for="batch_no_create">Mã lô <span class="text-danger">*</span></label>
+                        <input type="text" id="batch_no_create" name="batch_no" class="form-control font-mono" placeholder="BATCH-2026-E1" required>
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-semibold small">Vật liệu <span class="text-danger">*</span></label>
-                        <input type="text" name="material_type" class="form-control" placeholder="Thép tấm cán nguội SS400" required>
+                        <label class="form-label" for="material_type_create">Vật liệu <span class="text-danger">*</span></label>
+                        <input type="text" id="material_type_create" name="material_type" class="form-control" placeholder="Thép tấm cán nguội SS400" required>
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label fw-semibold small">Dây chuyền</label>
-                        <input type="text" name="production_line" class="form-control" value="LINE-STEEL-01">
+                        <label class="form-label" for="production_line_create">Dây chuyền</label>
+                        <input type="text" id="production_line_create" name="production_line" class="form-control font-mono" value="LINE-STEEL-01">
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label fw-semibold small">Ca làm việc</label>
-                        <select name="shift_code" class="form-select">
+                        <label class="form-label" for="shift_code_create">Ca làm việc</label>
+                        <select id="shift_code_create" name="shift_code" class="form-select">
                             <option value="CA-SANG">Ca sáng</option>
                             <option value="CA-CHIEU">Ca chiều</option>
                             <option value="CA-DEM">Ca đêm</option>
                         </select>
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label fw-semibold small">Sản lượng mục tiêu</label>
-                        <input type="number" name="target_quantity" class="form-control" value="100" min="1">
+                        <label class="form-label" for="target_qty_create">Sản lượng mục tiêu</label>
+                        <input type="number" id="target_qty_create" name="target_quantity" class="form-control font-mono" value="100" min="1">
                     </div>
-                    <div class="col-12 text-end">
-                        <button type="button" class="btn btn-light btn-sm" @click="showCreateForm = false">Đóng</button>
+                    <div class="col-12 d-flex justify-content-end gap-2 pt-2 border-top">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @click="showCreateForm = false">Đóng</button>
                         <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Lưu lô sản xuất</button>
                     </div>
                 </form>
             </div>
         </div>
 
-        <!-- Bảng danh sách Lô sản xuất -->
-        <div class="card shadow-sm border-0">
+        <!-- Batches Table -->
+        <div class="qc-card overflow-hidden">
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light small text-uppercase text-muted">
+                <table class="table table-modern mb-0">
+                    <thead>
                         <tr>
                             <th>Mã Lô &amp; Vật liệu</th>
                             <th>Dây chuyền / Ca</th>
@@ -120,65 +139,65 @@ ob_start();
                         <?php else: ?>
                             <?php foreach ($batches as $b): ?>
                                 <?php
-                                    $inspected = (int)$b['inspected_count'];
-                                    $target = max(1, (int)$b['target_quantity']);
-                                    $okCount = (int)$b['ok_count'];
-                                    $defCount = (int)$b['defect_count'];
+                                    $inspected = (int)($b['inspected_count'] ?? 0);
+                                    $target = max(1, (int)($b['target_quantity'] ?? 1));
+                                    $okCount = (int)($b['ok_count'] ?? 0);
+                                    $defCount = (int)($b['defect_count'] ?? 0);
                                     $defRate = $inspected > 0 ? round(($defCount / $inspected) * 100, 1) : 0.0;
+                                    $batchStatus = (string)($b['status'] ?? 'IN_PROGRESS');
                                 ?>
-                                <tr x-show="statusFilter === 'ALL' || statusFilter === '<?= htmlspecialchars($b['status']) ?>'">
+                                <tr x-show="statusFilter === 'ALL' || statusFilter === '<?= htmlspecialchars($batchStatus, ENT_QUOTES, 'UTF-8') ?>'">
                                     <td>
-                                        <div class="fw-bold text-dark">
-                                            <a href="index.php?page=inspection&keyword=<?= urlencode($b['batch_no']) ?>" class="text-decoration-none">
-                                                <?= htmlspecialchars($b['batch_no']) ?>
-                                            </a>
-                                        </div>
-                                        <div class="small text-muted"><?= htmlspecialchars($b['material_type'] ?? '') ?></div>
+                                        <a href="index.php?page=inspection&keyword=<?= urlencode((string)$b['batch_no']) ?>" class="fw-bold font-mono text-decoration-none d-block">
+                                            <?= htmlspecialchars((string)$b['batch_no'], ENT_QUOTES, 'UTF-8') ?>
+                                        </a>
+                                        <span class="small text-muted"><?= htmlspecialchars((string)($b['material_type'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
                                     </td>
                                     <td class="small">
-                                        <div><code><?= htmlspecialchars($b['production_line'] ?? '') ?></code></div>
-                                        <span class="text-muted"><?= htmlspecialchars($b['shift_code'] ?? '') ?></span>
+                                        <div><code><?= htmlspecialchars((string)($b['production_line'] ?? ''), ENT_QUOTES, 'UTF-8') ?></code></div>
+                                        <span class="text-muted"><?= htmlspecialchars((string)($b['shift_code'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
                                     </td>
                                     <td class="small">
-                                        <strong><?= $inspected ?></strong> / <?= $target ?> sản phẩm
-                                        <div class="progress mt-1" style="height: 6px; width: 120px;">
-                                            <div class="progress-bar" style="width: <?= min(100, round(($inspected / $target) * 100)) ?>%"></div>
+                                        <span class="font-mono fw-semibold"><?= $inspected ?></span> / <span class="font-mono"><?= $target ?></span> mẫu
+                                        <div class="progress mt-1" style="height: 5px; width: 120px; background: var(--qc-surface-subtle);">
+                                            <div class="progress-bar" style="width: <?= min(100, round(($inspected / $target) * 100)) ?>%; background: var(--qc-accent);"></div>
                                         </div>
                                     </td>
-                                    <td class="small">
-                                        <span class="text-success fw-semibold"><?= $okCount ?> Đạt</span> &bull;
-                                        <span class="text-danger fw-semibold"><?= $defCount ?> Lỗi (<?= $defRate ?>%)</span>
+                                    <td class="small font-mono">
+                                        <span style="color: var(--qc-ok);" class="fw-semibold"><?= $okCount ?> Đạt</span>
+                                        <span class="text-muted">·</span>
+                                        <span style="color: var(--qc-defect);" class="fw-semibold"><?= $defCount ?> Lỗi (<?= $defRate ?>%)</span>
                                     </td>
                                     <td>
-                                        <?php if ($b['status'] === 'COMPLETED'): ?>
-                                            <span class="badge bg-success-subtle text-success border border-success">HOÀN TẤT</span>
-                                        <?php elseif ($b['status'] === 'HOLD'): ?>
-                                            <span class="badge bg-danger-subtle text-danger border border-danger">TẠM GIỮ (HOLD)</span>
+                                        <?php if ($batchStatus === 'COMPLETED'): ?>
+                                            <span class="status-pill status-ok">Hoàn tất</span>
+                                        <?php elseif ($batchStatus === 'HOLD'): ?>
+                                            <span class="status-pill status-defect">Tạm giữ (HOLD)</span>
                                         <?php else: ?>
-                                            <span class="badge bg-primary-subtle text-primary border border-primary">ĐANG CHẠY</span>
+                                            <span class="status-pill status-accent">Đang chạy</span>
                                         <?php endif; ?>
                                     </td>
                                     <td class="text-end">
                                         <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                            <a href="index.php?page=export_csv&keyword=<?= urlencode($b['batch_no']) ?>" class="btn btn-outline-success btn-sm" title="Xuất CSV riêng lô này">
+                                            <a href="index.php?page=export_csv&keyword=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm" title="Xuất CSV riêng lô này">
                                                 <i class="bi bi-download"></i> CSV
                                             </a>
-                                            <form method="POST" action="index.php?page=batches" class="d-inline">
+                                            <form method="POST" action="index.php?page=batches" class="m-0">
                                                 <?= \App\Services\SecurityHelper::csrfField() ?>
                                                 <input type="hidden" name="evaluate_hold_batch" value="1">
-                                                <input type="hidden" name="batch_no" value="<?= htmlspecialchars($b['batch_no']) ?>">
+                                                <input type="hidden" name="batch_no" value="<?= htmlspecialchars((string)$b['batch_no'], ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="max_defect_pct" value="10">
-                                                <button type="submit" class="btn btn-outline-warning text-dark btn-sm" title="Kiểm tra ngưỡng lỗi 10% (sp_evaluate_batch_hold)">
+                                                <button type="submit" class="btn btn-outline-warning btn-sm" title="Kiểm tra ngưỡng lỗi 10% (sp_evaluate_batch_hold)">
                                                     <i class="bi bi-shield-exclamation"></i> Check ngưỡng
                                                 </button>
                                             </form>
-                                            <form method="POST" action="index.php?page=batches" class="d-inline">
+                                            <form method="POST" action="index.php?page=batches" class="m-0">
                                                 <?= \App\Services\SecurityHelper::csrfField() ?>
                                                 <input type="hidden" name="update_batch_status" value="1">
                                                 <input type="hidden" name="batch_id" value="<?= (int)$b['id'] ?>">
-                                                <input type="hidden" name="new_status" value="<?= $b['status'] === 'COMPLETED' ? 'IN_PROGRESS' : 'COMPLETED' ?>">
-                                                <button type="submit" class="btn btn-outline-secondary btn-sm">
-                                                    <?= $b['status'] === 'COMPLETED' ? 'Mở lại' : 'Hoàn tất' ?>
+                                                <input type="hidden" name="new_status" value="<?= $batchStatus === 'COMPLETED' ? 'IN_PROGRESS' : 'COMPLETED' ?>">
+                                                <button type="submit" class="btn btn-outline-primary btn-sm">
+                                                    <?= $batchStatus === 'COMPLETED' ? 'Mở lại' : 'Hoàn tất' ?>
                                                 </button>
                                             </form>
                                         </div>
@@ -192,7 +211,7 @@ ob_start();
         </div>
     </div>
 
-    <!-- TAB 2: Danh mục 6 loại lỗi NEU-DET -->
+    <!-- TAB 2: Defect Catalog -->
     <div x-show="activeTab === 'catalog'" x-cloak>
         <div class="row g-3">
             <?php if (empty($defectCatalog)): ?>
@@ -201,24 +220,26 @@ ob_start();
                 </div>
             <?php else: ?>
                 <?php foreach ($defectCatalog as $dc): ?>
+                    <?php
+                        $sev = (string)($dc['severity_level'] ?? 'LOW');
+                        $sevPill = ($sev === 'CRITICAL' || $sev === 'HIGH') ? 'status-defect' : ($sev === 'MEDIUM' ? 'status-pending' : 'status-info');
+                    ?>
                     <div class="col-md-6 col-lg-4">
-                        <div class="card shadow-sm border-0 h-100">
-                            <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-start mb-2">
-                                    <div>
-                                        <span class="badge bg-dark font-monospace"><?= htmlspecialchars($dc['code']) ?></span>
-                                        <h6 class="fw-bold mt-2 mb-0"><?= htmlspecialchars($dc['display_name_vi']) ?></h6>
+                        <div class="qc-card h-100">
+                            <div class="qc-card-body d-flex flex-column justify-content-between h-100">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                        <div>
+                                            <span class="status-pill status-neutral font-mono"><?= htmlspecialchars((string)$dc['code'], ENT_QUOTES, 'UTF-8') ?></span>
+                                            <h2 class="h6 fw-bold mt-2 mb-1"><?= htmlspecialchars((string)$dc['display_name_vi'], ENT_QUOTES, 'UTF-8') ?></h2>
+                                        </div>
+                                        <span class="status-pill <?= $sevPill ?> font-mono"><?= htmlspecialchars($sev, ENT_QUOTES, 'UTF-8') ?></span>
                                     </div>
-                                    <?php
-                                        $sev = $dc['severity_level'];
-                                        $sevClass = $sev === 'CRITICAL' || $sev === 'HIGH' ? 'bg-danger-subtle text-danger' : ($sev === 'MEDIUM' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-info-subtle text-info-emphasis');
-                                    ?>
-                                    <span class="badge <?= $sevClass ?>"><?= htmlspecialchars($sev) ?></span>
+                                    <p class="small text-muted mb-3"><?= htmlspecialchars((string)($dc['description'] ?? ''), ENT_QUOTES, 'UTF-8') ?></p>
                                 </div>
-                                <p class="small text-muted mb-2"><?= htmlspecialchars($dc['description'] ?? '') ?></p>
-                                <div class="p-2 bg-light rounded small">
-                                    <strong class="text-primary">Khuyến nghị xử lý:</strong><br>
-                                    <?= htmlspecialchars($dc['recommended_action'] ?? 'Kiểm tra lại công đoạn sản xuất.') ?>
+                                <div class="p-2 rounded-3 small" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
+                                    <div class="fw-semibold text-primary mb-1">Khuyến nghị xử lý:</div>
+                                    <div class="text-muted"><?= htmlspecialchars((string)($dc['recommended_action'] ?? 'Kiểm tra lại công đoạn sản xuất.'), ENT_QUOTES, 'UTF-8') ?></div>
                                 </div>
                             </div>
                         </div>

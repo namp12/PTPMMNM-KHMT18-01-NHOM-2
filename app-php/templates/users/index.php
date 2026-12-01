@@ -1,76 +1,100 @@
 <?php
-$pageTitle = "Quản lý Tài khoản QC (Admin)";
+$pageTitle = 'Nhân sự & Phân quyền QC';
 ob_start();
 $users = $users ?? [];
 ?>
 
-<div x-data="{ showCreate: false, resetUserId: null, resetUsername: '' }">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+<div x-data="{
+        showCreate: false,
+        resetUserId: null,
+        resetUsername: '',
+        openReset(id, username) {
+            this.resetUserId = id;
+            this.resetUsername = username;
+            this.$nextTick(() => {
+                if (this.$refs.newPasswordInput) this.$refs.newPasswordInput.focus();
+            });
+        }
+     }"
+     @keydown.escape.window="resetUserId = null">
+
+    <div class="page-header">
         <div>
-            <h4 class="fw-bold mb-1"><i class="bi bi-people-fill text-primary me-2"></i>Quản lý Tài khoản &amp; Phân quyền QC</h4>
-            <p class="text-muted small mb-0">Tạo tài khoản nhân viên, phân quyền (Operator / Lead / Admin) và đặt lại mật khẩu BCRYPT</p>
+            <div class="page-eyebrow">
+                <i class="bi bi-shield-lock-fill"></i>
+                <span>Quản trị hệ thống</span>
+            </div>
+            <h1 class="page-title">Tài Khoản &amp; Phân Quyền QC</h1>
+            <p class="page-subtitle">Tạo tài khoản nhân viên, phân quyền (Operator / Lead / Admin) và đặt lại mật khẩu BCRYPT</p>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" @click="showCreate = !showCreate">
-            <i class="bi bi-person-plus-fill me-1"></i> Thêm tài khoản mới
+        <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3" @click="showCreate = !showCreate">
+            <i class="bi bi-person-plus-fill"></i>
+            <span>Thêm tài khoản mới</span>
         </button>
     </div>
 
     <?php if (!empty($message)): ?>
-        <div class="alert alert-success alert-dismissible fade show">
-            <i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($message) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-check-circle-fill"></i>
+            <div><?= htmlspecialchars((string)$message, ENT_QUOTES, 'UTF-8') ?></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
         </div>
     <?php endif; ?>
 
     <?php if (!empty($error)): ?>
-        <div class="alert alert-danger alert-dismissible fade show">
-            <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($error) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <div><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
         </div>
     <?php endif; ?>
 
-    <!-- Form tạo tài khoản mới -->
-    <div class="card shadow-sm border-0 mb-4" x-show="showCreate" x-cloak>
-        <div class="card-header bg-white fw-bold py-3">
-            <i class="bi bi-person-plus text-primary me-1"></i> Tạo tài khoản QC mới
+    <!-- Collapsible Create User Form -->
+    <div class="qc-card mb-4" x-show="showCreate" x-cloak style="border-top: 3px solid var(--qc-accent);">
+        <div class="qc-card-header">
+            <h2 class="qc-card-title">
+                <i class="bi bi-person-plus text-primary"></i>
+                <span>Tạo tài khoản QC mới</span>
+            </h2>
+            <button type="button" class="btn-close" aria-label="Đóng" @click="showCreate = false"></button>
         </div>
-        <div class="card-body">
+        <div class="qc-card-body">
             <form method="POST" action="index.php?page=users" class="row g-3">
                 <?= \App\Services\SecurityHelper::csrfField() ?>
                 <input type="hidden" name="create_user" value="1">
                 <div class="col-md-3">
-                    <label class="form-label small fw-semibold">Tên đăng nhập <span class="text-danger">*</span></label>
-                    <input type="text" name="username" class="form-control form-control-sm" placeholder="qc_staff_02" required>
+                    <label class="form-label" for="create_username">Tên đăng nhập <span class="text-danger">*</span></label>
+                    <input type="text" id="create_username" name="username" class="form-control form-control-sm font-mono" placeholder="qc_staff_02" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label small fw-semibold">Họ và tên <span class="text-danger">*</span></label>
-                    <input type="text" name="full_name" class="form-control form-control-sm" placeholder="Pham Thi D" required>
+                    <label class="form-label" for="create_fullname">Họ và tên <span class="text-danger">*</span></label>
+                    <input type="text" id="create_fullname" name="full_name" class="form-control form-control-sm" placeholder="Pham Thi D" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label small fw-semibold">Mật khẩu (tối thiểu 6 ký tự) <span class="text-danger">*</span></label>
-                    <input type="password" name="password" class="form-control form-control-sm" minlength="6" required>
+                    <label class="form-label" for="create_password">Mật khẩu (tối thiểu 6 ký tự) <span class="text-danger">*</span></label>
+                    <input type="password" id="create_password" name="password" class="form-control form-control-sm" minlength="6" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label small fw-semibold">Vai trò</label>
-                    <select name="role" class="form-select form-select-sm">
+                    <label class="form-label" for="create_role">Vai trò</label>
+                    <select id="create_role" name="role" class="form-select form-select-sm">
                         <option value="qc_operator">QC Operator (Nhân viên)</option>
                         <option value="qc_lead">QC Lead (Trưởng nhóm)</option>
                         <option value="admin">Admin (Quản trị)</option>
                     </select>
                 </div>
-                <div class="col-12 text-end">
-                    <button type="button" class="btn btn-light btn-sm" @click="showCreate = false">Đóng</button>
+                <div class="col-12 d-flex justify-content-end gap-2 pt-2 border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="showCreate = false">Đóng</button>
                     <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Tạo tài khoản</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- Danh sách tài khoản -->
-    <div class="card shadow-sm border-0">
+    <!-- Users Table -->
+    <div class="qc-card overflow-hidden">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light small text-uppercase text-muted">
+            <table class="table table-modern mb-0">
+                <thead>
                     <tr>
                         <th>ID</th>
                         <th>Tên đăng nhập</th>
@@ -83,39 +107,42 @@ $users = $users ?? [];
                 </thead>
                 <tbody>
                     <?php foreach ($users as $u): ?>
+                        <?php $role = (string)($u['role'] ?? 'qc_operator'); ?>
                         <tr>
-                            <td class="text-muted fw-bold">#<?= (int)$u['id'] ?></td>
-                            <td class="fw-bold"><code><?= htmlspecialchars($u['username']) ?></code></td>
-                            <td><?= htmlspecialchars($u['full_name']) ?></td>
+                            <td class="text-muted font-mono small">#<?= (int)$u['id'] ?></td>
+                            <td class="fw-semibold font-mono"><code><?= htmlspecialchars((string)$u['username'], ENT_QUOTES, 'UTF-8') ?></code></td>
+                            <td class="fw-medium"><?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES, 'UTF-8') ?></td>
                             <td>
-                                <span class="badge <?= $u['role'] === 'admin' ? 'bg-danger-subtle text-danger' : ($u['role'] === 'qc_lead' ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary') ?>">
-                                    <?= htmlspecialchars($u['role']) ?>
+                                <span class="status-pill font-mono <?= $role === 'admin' ? 'status-defect' : ($role === 'qc_lead' ? 'status-accent' : 'status-neutral') ?>">
+                                    <?= htmlspecialchars($role, ENT_QUOTES, 'UTF-8') ?>
                                 </span>
                             </td>
                             <td>
                                 <?php if (!empty($u['is_active'])): ?>
-                                    <span class="badge bg-success-subtle text-success">Đang hoạt động</span>
+                                    <span class="status-pill status-ok">Đang hoạt động</span>
                                 <?php else: ?>
-                                    <span class="badge bg-dark">Đã khóa</span>
+                                    <span class="status-pill status-neutral">Đã khóa</span>
                                 <?php endif; ?>
                             </td>
-                            <td class="small text-muted"><?= date('d/m/Y', strtotime($u['created_at'])) ?></td>
+                            <td class="small text-muted font-mono"><?= !empty($u['created_at']) ? date('d/m/Y', strtotime((string)$u['created_at'])) : '--' ?></td>
                             <td class="text-end">
-                                <button type="button"
-                                        class="btn btn-outline-primary btn-sm me-1"
-                                        @click="resetUserId = <?= (int)$u['id'] ?>; resetUsername = '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>'">
-                                    <i class="bi bi-key"></i> Đổi mật khẩu
-                                </button>
-                                <?php if ((int)$u['id'] !== (int)$currentUser['id']): ?>
-                                    <form method="POST" action="index.php?page=users" class="d-inline">
-                                        <?= \App\Services\SecurityHelper::csrfField() ?>
-                                        <input type="hidden" name="toggle_user_id" value="<?= (int)$u['id'] ?>">
-                                        <input type="hidden" name="new_active" value="<?= !empty($u['is_active']) ? '0' : '1' ?>">
-                                        <button type="submit" class="btn btn-sm <?= !empty($u['is_active']) ? 'btn-outline-danger' : 'btn-outline-success' ?>">
-                                            <?= !empty($u['is_active']) ? 'Khóa' : 'Mở khóa' ?>
-                                        </button>
-                                    </form>
-                                <?php endif; ?>
+                                <div class="d-inline-flex align-items-center gap-1">
+                                    <button type="button"
+                                            class="btn btn-outline-primary btn-sm"
+                                            @click="openReset(<?= (int)$u['id'] ?>, '<?= htmlspecialchars((string)$u['username'], ENT_QUOTES, 'UTF-8') ?>')">
+                                        <i class="bi bi-key"></i> Đổi mật khẩu
+                                    </button>
+                                    <?php if ((int)$u['id'] !== (int)$currentUser['id']): ?>
+                                        <form method="POST" action="index.php?page=users" class="m-0">
+                                            <?= \App\Services\SecurityHelper::csrfField() ?>
+                                            <input type="hidden" name="toggle_user_id" value="<?= (int)$u['id'] ?>">
+                                            <input type="hidden" name="new_active" value="<?= !empty($u['is_active']) ? '0' : '1' ?>">
+                                            <button type="submit" class="btn btn-sm <?= !empty($u['is_active']) ? 'btn-outline-danger' : 'btn-outline-success' ?>">
+                                                <?= !empty($u['is_active']) ? 'Khóa' : 'Mở khóa' ?>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -124,26 +151,32 @@ $users = $users ?? [];
         </div>
     </div>
 
-    <!-- Modal Đặt lại mật khẩu -->
+    <!-- Accessible Password Reset Modal -->
     <div x-show="resetUserId !== null"
          x-cloak
-         class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-         style="background: rgba(15, 23, 42, 0.7); z-index: 1055;"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="resetPwTitle"
+         class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
+         style="background: rgba(9, 13, 22, 0.72); backdrop-filter: blur(4px); z-index: 1055;"
          @click.self="resetUserId = null">
-        <div class="card shadow-lg border-0 mx-3" style="max-width: 420px; width: 100%;">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span>Đặt lại mật khẩu: <code x-text="resetUsername"></code></span>
-                <button type="button" class="btn-close" @click="resetUserId = null"></button>
+        <div class="qc-card shadow-lg w-100" style="max-width: 420px;">
+            <div class="qc-card-header">
+                <h2 id="resetPwTitle" class="qc-card-title mb-0">
+                    <span>Đặt lại mật khẩu:</span>
+                    <code x-text="resetUsername"></code>
+                </h2>
+                <button type="button" class="btn-close" aria-label="Đóng" @click="resetUserId = null"></button>
             </div>
             <form method="POST" action="index.php?page=users">
                 <?= \App\Services\SecurityHelper::csrfField() ?>
                 <input type="hidden" name="reset_password_user_id" :value="resetUserId">
-                <div class="card-body">
-                    <label class="form-label small fw-semibold">Mật khẩu mới (tối thiểu 6 ký tự)</label>
-                    <input type="password" name="new_password" class="form-control" minlength="6" required>
+                <div class="qc-card-body">
+                    <label class="form-label" for="new_password_modal">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+                    <input type="password" id="new_password_modal" x-ref="newPasswordInput" name="new_password" class="form-control" minlength="6" required>
                 </div>
-                <div class="card-footer bg-white d-flex justify-content-end gap-2">
-                    <button type="button" class="btn btn-light btn-sm" @click="resetUserId = null">Hủy</button>
+                <div class="qc-card-header border-top border-bottom-0 justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="resetUserId = null">Hủy (Esc)</button>
                     <button type="submit" class="btn btn-primary btn-sm">Lưu mật khẩu mới</button>
                 </div>
             </form>

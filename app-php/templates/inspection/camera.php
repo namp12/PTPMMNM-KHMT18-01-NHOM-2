@@ -1,5 +1,5 @@
 <?php
-$pageTitle = "Quét lỗi trực tiếp qua Camera QC";
+$pageTitle = 'Camera Realtime QC';
 ob_start();
 $activeBatches = $activeBatches ?? [];
 $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
@@ -13,7 +13,7 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         selectedDeviceId: '',
         productCode: 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, ''),
         batchNo: '',
-        threshold: '<?= htmlspecialchars((string)($defaultThreshold ?? '0.45')) ?>',
+        threshold: '<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>',
         enhanceContrast: false,
         errorMsg: '',
         result: null,
@@ -94,27 +94,35 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
      }"
      @beforeunload.window="stopCamera()">
 
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div class="page-header">
         <div>
-            <h4 class="fw-bold mb-1"><i class="bi bi-camera-video-fill text-primary me-2"></i>Quét Bề Mặt Trực Tiếp Từ Camera</h4>
-            <p class="text-muted small mb-0">Chụp khung hình sản phẩm trực tiếp trên băng chuyền và nhận phân tích AI tức thì</p>
+            <div class="page-eyebrow">
+                <i class="bi bi-broadcast"></i>
+                <span>Thị giác máy trực tiếp</span>
+            </div>
+            <h1 class="page-title">Quét Bề Mặt Từ Camera QC</h1>
+            <p class="page-subtitle">Chụp khung hình sản phẩm trực tiếp trên băng chuyền và nhận phân tích AI tức thì</p>
         </div>
-        <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-arrow-left"></i> Danh sách kiểm định
+        <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+            <i class="bi bi-arrow-left"></i>
+            <span>Danh sách kiểm định</span>
         </a>
     </div>
 
-    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small">
-        <i class="bi bi-exclamation-triangle-fill me-1"></i> <span x-text="errorMsg"></span>
+    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small d-flex align-items-center gap-2" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span x-text="errorMsg"></span>
     </div>
 
     <div class="row g-4">
-        <!-- Cột trái: Luồng Camera & Tham số -->
         <div class="col-lg-7">
-            <div class="card shadow-sm border-0">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <span class="fw-bold"><i class="bi bi-webcam me-1 text-primary"></i> Khung hình trực tiếp</span>
-                    <div class="d-flex gap-2">
+            <div class="qc-card">
+                <div class="qc-card-header flex-wrap">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-webcam text-primary"></i>
+                        <span>Khung hình trực tiếp</span>
+                    </h2>
+                    <div class="d-flex gap-2 align-items-center">
                         <select class="form-select form-select-sm" style="max-width: 210px;" x-show="devices.length > 1" x-model="selectedDeviceId" @change="startCamera()" x-cloak>
                             <template x-for="d in devices" :key="d.deviceId">
                                 <option :value="d.deviceId" x-text="d.label || 'Camera'"></option>
@@ -128,44 +136,45 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                         </button>
                     </div>
                 </div>
-                <div class="card-body">
-                    <div class="position-relative bg-dark rounded-3 overflow-hidden d-flex align-items-center justify-content-center" style="min-height: 360px;">
-                        <video x-ref="video" autoplay playsinline muted class="w-100" style="max-height: 420px; object-fit: contain;" x-show="cameraActive"></video>
+                <div class="qc-card-body">
+                    <div class="camera-viewport mb-3">
+                        <video x-ref="video" autoplay playsinline muted x-show="cameraActive"></video>
                         <canvas x-ref="canvas" class="d-none"></canvas>
+                        <div x-show="cameraActive" x-cloak class="camera-reticle"></div>
 
-                        <!-- Crosshair alignment guide -->
-                        <div x-show="cameraActive" x-cloak class="position-absolute border border-info border-opacity-50 rounded pointer-events-none" style="width: 70%; height: 70%; border-style: dashed !important; pointer-events: none;"></div>
-
-                        <div x-show="!cameraActive" class="text-white-50 text-center p-5">
+                        <div x-show="!cameraActive" class="text-white-50 text-center p-4">
                             <i class="bi bi-camera-video-off fs-1 d-block mb-2"></i>
-                            <div class="mb-3">Nhấn <strong>Bật Camera</strong> để kết nối webcam hoặc camera kiểm định</div>
+                            <div class="mb-3 small">Nhấn <strong>Bật Camera</strong> để kết nối webcam hoặc camera trạm QC</div>
                             <button type="button" class="btn btn-primary btn-sm px-4" @click="startCamera()">
                                 <i class="bi bi-camera-fill me-1"></i> Kích hoạt Camera ngay
                             </button>
                         </div>
                     </div>
 
-                    <div class="row g-2 mt-3">
+                    <div class="row g-3">
                         <div class="col-md-4">
-                            <label class="form-label small fw-semibold">Mã sản phẩm</label>
-                            <input type="text" class="form-control form-control-sm" x-model="productCode">
+                            <label class="form-label" for="cam_product_code">Mã sản phẩm</label>
+                            <input type="text" id="cam_product_code" class="form-control form-control-sm font-mono" x-model="productCode">
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-semibold">Mã lô</label>
-                            <input type="text" class="form-control form-control-sm" list="camBatches" x-model="batchNo" placeholder="VD: BATCH-2026-A1">
+                            <label class="form-label" for="cam_batch_no">Mã lô</label>
+                            <input type="text" id="cam_batch_no" class="form-control form-control-sm font-mono" list="camBatches" x-model="batchNo" placeholder="VD: BATCH-2026-A1">
                             <datalist id="camBatches">
                                 <?php foreach ($activeBatches as $ab): ?>
-                                    <option value="<?= htmlspecialchars($ab['batch_no']) ?>"></option>
+                                    <option value="<?= htmlspecialchars((string)$ab['batch_no'], ENT_QUOTES, 'UTF-8') ?>"></option>
                                 <?php endforeach; ?>
                             </datalist>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-semibold">Ngưỡng AI (<span x-text="threshold"></span>)</label>
-                            <input type="range" class="form-range mt-1" min="0.1" max="0.95" step="0.05" x-model="threshold">
+                            <label class="form-label d-flex justify-content-between" for="cam_threshold">
+                                <span>Ngưỡng AI</span>
+                                <span class="font-mono" x-text="threshold"></span>
+                            </label>
+                            <input type="range" id="cam_threshold" class="form-range mt-1" min="0.1" max="0.95" step="0.05" x-model="threshold">
                         </div>
                     </div>
 
-                    <div class="d-flex justify-content-between align-items-center mt-3">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3 border-top">
                         <div class="form-check form-switch">
                             <input class="form-check-input" type="checkbox" id="camClahe" x-model="enhanceContrast">
                             <label class="form-check-label small fw-semibold" for="camClahe">Tăng tương phản CLAHE</label>
@@ -184,17 +193,19 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
             </div>
         </div>
 
-        <!-- Cột phải: Kết quả tức thì -->
         <div class="col-lg-5">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white fw-bold py-3">
-                    <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Kết quả nhận diện tức thì
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-lightning-charge-fill text-warning"></i>
+                        <span>Kết quả nhận diện tức thì</span>
+                    </h2>
                 </div>
-                <div class="card-body">
+                <div class="qc-card-body">
                     <template x-if="!result">
                         <div class="text-center text-muted py-5">
                             <i class="bi bi-bounding-box-circles fs-1 d-block mb-2 opacity-50"></i>
-                            Chụp một ảnh từ camera để xem kết quả khoanh vùng khuyết tật tại đây.
+                            <div class="small">Chụp một ảnh từ camera để xem kết quả khoanh vùng khuyết tật tại đây.</div>
                         </div>
                     </template>
 
@@ -203,10 +214,10 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                             <div class="d-flex justify-content-between align-items-center mb-3">
                                 <div>
                                     <div class="small text-muted">Sản phẩm</div>
-                                    <div class="fw-bold fs-5" x-text="result.product_code"></div>
+                                    <div class="fw-bold fs-5 font-mono" x-text="result.product_code"></div>
                                 </div>
-                                <span class="badge fs-6"
-                                      :class="result.status === 'OK' ? 'bg-success' : (result.status === 'DEFECT' ? 'bg-danger' : 'bg-warning text-dark')"
+                                <span class="status-pill font-mono"
+                                      :class="result.status === 'OK' ? 'status-ok' : (result.status === 'DEFECT' ? 'status-defect' : 'status-pending')"
                                       x-text="result.status === 'PENDING' ? 'Chưa chấm' : result.status"></span>
                             </div>
 
@@ -214,27 +225,27 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                                 <span x-text="result.warning"></span>
                             </div>
 
-                            <div class="comparison-box mb-3">
+                            <div class="studio-img-wrap mb-3">
                                 <img :src="result.result_image || result.original_image" alt="Kết quả Camera">
                             </div>
 
                             <div class="row g-2 text-center small mb-3">
                                 <div class="col-4">
-                                    <div class="p-2 bg-light rounded">
+                                    <div class="p-2 rounded-3" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
                                         <div class="text-muted">Số lỗi</div>
-                                        <div class="fw-bold" x-text="result.defect_count"></div>
+                                        <div class="fw-bold font-mono" x-text="result.defect_count"></div>
                                     </div>
                                 </div>
                                 <div class="col-4">
-                                    <div class="p-2 bg-light rounded">
+                                    <div class="p-2 rounded-3" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
                                         <div class="text-muted">Độ tin cậy</div>
-                                        <div class="fw-bold" x-text="result.max_confidence !== null ? (result.max_confidence * 100).toFixed(1) + '%' : '--'"></div>
+                                        <div class="fw-bold font-mono" x-text="result.max_confidence !== null ? (result.max_confidence * 100).toFixed(1) + '%' : '--'"></div>
                                     </div>
                                 </div>
                                 <div class="col-4">
-                                    <div class="p-2 bg-light rounded">
+                                    <div class="p-2 rounded-3" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
                                         <div class="text-muted">Độ trễ</div>
-                                        <div class="fw-bold" x-text="result.processing_time_ms !== null ? result.processing_time_ms + ' ms' : '--'"></div>
+                                        <div class="fw-bold font-mono" x-text="result.processing_time_ms !== null ? result.processing_time_ms + ' ms' : '--'"></div>
                                     </div>
                                 </div>
                             </div>

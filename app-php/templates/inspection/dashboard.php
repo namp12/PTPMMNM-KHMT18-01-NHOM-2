@@ -1,99 +1,150 @@
 <?php
-$pageTitle = "Dashboard Thống Kê QC - Surface Defect Detection";
+$pageTitle = 'Tổng quan QC';
 ob_start();
 $dailyTrend = $dailyTrend ?? [];
 $operatorStats = $operatorStats ?? [];
 $recentInspections = $recentInspections ?? [];
+$batchSummary = $batchSummary ?? [];
+$defectStats = $defectStats ?? [];
 ?>
 
-<div x-data="{ chartMode: 'bar' }" class="pb-3">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+<div x-data="{ chartMode: 'bar' }">
+    <!-- Minimalist Swiss Page Header -->
+    <div class="page-header">
         <div>
-            <h4 class="fw-bold mb-1"><i class="bi bi-bar-chart-line-fill text-primary me-2"></i>Dashboard Chất Lượng Bề Mặt</h4>
-            <p class="text-muted small mb-0">Tổng hợp số liệu thời gian thực từ MySQL (Views &amp; Stored Procedures)</p>
+            <div class="page-eyebrow">
+                <i class="bi bi-activity"></i>
+                <span>Trung tâm điều hành chất lượng</span>
+            </div>
+            <h1 class="page-title">Dashboard Kiểm Định Bề Mặt</h1>
+            <p class="page-subtitle">Giám sát thời gian thực từ MySQL Views, Stored Procedures và dịch vụ AI FastAPI</p>
         </div>
-        <div class="d-flex gap-2">
-            <a href="index.php?page=inspection_create" class="btn btn-primary btn-sm">
-                <i class="bi bi-plus-lg me-1"></i> Quét ảnh mới
+        <div class="d-flex flex-wrap gap-2">
+            <a href="index.php?page=inspection_create" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3">
+                <i class="bi bi-cloud-arrow-up-fill"></i>
+                <span>Quét ảnh mới</span>
             </a>
-            <a href="index.php?page=inspection_batch" class="btn btn-outline-primary btn-sm">
-                <i class="bi bi-images me-1"></i> Quét hàng loạt
+            <a href="index.php?page=inspection_camera" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 px-3">
+                <i class="bi bi-camera-video-fill"></i>
+                <span>Camera Realtime</span>
             </a>
-            <a href="index.php?page=export_csv" class="btn btn-outline-success btn-sm">
-                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Xuất CSV
+            <a href="index.php?page=export_csv" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 px-3">
+                <i class="bi bi-file-earmark-spreadsheet"></i>
+                <span>Xuất CSV</span>
             </a>
         </div>
     </div>
 
-    <!-- KPI Cards -->
+    <!-- KPI Strip (4 Uniform Cards) -->
     <div class="row g-3 mb-4">
         <div class="col-sm-6 col-xl-3">
-            <div class="card stat-card shadow-sm border-0 border-start border-primary border-4 h-100">
-                <div class="card-body">
-                    <div class="text-muted small fw-semibold">TỔNG SẢN PHẨM ĐÃ QUÉT</div>
-                    <div class="d-flex justify-content-between align-items-end mt-2">
-                        <h2 class="fw-bold mb-0"><?= number_format($stats['total']) ?></h2>
-                        <span class="badge bg-primary-subtle text-primary">Tất cả lô</span>
+            <div class="kpi-card">
+                <div class="kpi-top">
+                    <div>
+                        <div class="kpi-label">Tổng mẫu đã quét</div>
+                        <div class="kpi-value"><?= number_format((int)($stats['total'] ?? 0)) ?></div>
+                    </div>
+                    <div class="kpi-icon kpi-icon-accent">
+                        <i class="bi bi-layers-half"></i>
+                    </div>
+                </div>
+                <div class="kpi-meta">
+                    <span>Toàn bộ dây chuyền</span>
+                    <span class="status-pill status-accent">Live DB</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="kpi-card">
+                <div class="kpi-top">
+                    <div>
+                        <div class="kpi-label">Tỷ lệ đạt chuẩn</div>
+                        <div class="kpi-value" style="color: var(--qc-ok);"><?= number_format((float)($stats['pass_rate'] ?? 0), 1) ?>%</div>
+                    </div>
+                    <div class="kpi-icon kpi-icon-ok">
+                        <i class="bi bi-check2-circle"></i>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <div class="progress" style="height: 5px; background: var(--qc-surface-subtle);">
+                        <div class="progress-bar" role="progressbar"
+                             style="width: <?= min(100, (float)($stats['pass_rate'] ?? 0)) ?>%; background: var(--qc-ok);"></div>
+                    </div>
+                    <div class="kpi-meta mt-2 pt-2">
+                        <span class="font-mono"><?= (int)($stats['ok_count'] ?? 0) ?> Đạt · <?= (int)($stats['defect_count'] ?? 0) ?> Lỗi</span>
+                        <span class="status-pill status-ok">Pass Rate</span>
                     </div>
                 </div>
             </div>
         </div>
+
         <div class="col-sm-6 col-xl-3">
-            <div class="card stat-card shadow-sm border-0 border-start border-success border-4 h-100">
-                <div class="card-body">
-                    <div class="text-muted small fw-semibold">TỶ LỆ ĐẠT CHUẨN (PASS RATE)</div>
-                    <div class="d-flex justify-content-between align-items-end mt-2">
-                        <h2 class="fw-bold mb-0 text-success"><?= number_format($stats['pass_rate'] ?? 0, 1) ?>%</h2>
-                        <span class="small text-muted"><?= $stats['ok_count'] ?> Đạt / <?= $stats['defect_count'] ?> Lỗi</span>
+            <div class="kpi-card">
+                <div class="kpi-top">
+                    <div>
+                        <div class="kpi-label">Chưa chấm (Pending)</div>
+                        <div class="kpi-value" style="color: var(--qc-pending);"><?= number_format((int)($stats['pending_count'] ?? 0)) ?></div>
                     </div>
+                    <div class="kpi-icon kpi-icon-pending">
+                        <i class="bi bi-hourglass-split"></i>
+                    </div>
+                </div>
+                <div class="kpi-meta">
+                    <span>Hàng đợi xử lý lại</span>
+                    <a href="index.php?page=inspection&status=PENDING" class="fw-semibold text-decoration-none">
+                        Xử lý ngay &rarr;
+                    </a>
                 </div>
             </div>
         </div>
+
         <div class="col-sm-6 col-xl-3">
-            <div class="card stat-card shadow-sm border-0 border-start border-warning border-4 h-100">
-                <div class="card-body">
-                    <div class="text-muted small fw-semibold">CHƯA CHẤM (PENDING)</div>
-                    <div class="d-flex justify-content-between align-items-end mt-2">
-                        <h2 class="fw-bold mb-0 text-warning-emphasis"><?= number_format($stats['pending_count']) ?></h2>
-                        <a href="index.php?page=inspection&status=PENDING" class="small text-decoration-none">Xem &amp; Thử lại &rarr;</a>
+            <div class="kpi-card">
+                <div class="kpi-top">
+                    <div>
+                        <div class="kpi-label">Độ trễ AI trung bình</div>
+                        <div class="kpi-value" style="color: var(--qc-info);">
+                            <?= ($stats['avg_latency_ms'] ?? null) !== null ? number_format((float)$stats['avg_latency_ms'], 1) . ' ms' : '--' ?>
+                        </div>
+                    </div>
+                    <div class="kpi-icon kpi-icon-info">
+                        <i class="bi bi-lightning-charge-fill"></i>
                     </div>
                 </div>
-            </div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <div class="card stat-card shadow-sm border-0 border-start border-info border-4 h-100">
-                <div class="card-body">
-                    <div class="text-muted small fw-semibold">ĐỘ TRỄ AI TRUNG BÌNH</div>
-                    <div class="d-flex justify-content-between align-items-end mt-2">
-                        <h2 class="fw-bold mb-0 text-info-emphasis">
-                            <?= $stats['avg_latency_ms'] !== null ? number_format($stats['avg_latency_ms'], 1) . ' ms' : '--' ?>
-                        </h2>
-                        <span class="badge bg-info-subtle text-info-emphasis">FastAPI</span>
-                    </div>
+                <div class="kpi-meta">
+                    <span>FastAPI Inference</span>
+                    <span class="status-pill status-info">YOLOv8</span>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Charts Row 1: Batch Quality + Defect Distribution -->
+    <!-- Charts Row 1 -->
     <div class="row g-4 mb-4">
         <div class="col-lg-7">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                    <span class="fw-bold"><i class="bi bi-boxes text-primary me-1"></i> Chất lượng theo Lô sản xuất</span>
-                    <span class="small text-muted">Đạt vs Lỗi vs Chưa chấm</span>
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-bar-chart-fill text-primary"></i>
+                        <span>Chất lượng theo Lô sản xuất</span>
+                    </h2>
+                    <span class="status-pill status-neutral font-mono">Đạt / Lỗi / Pending</span>
                 </div>
-                <div class="card-body">
-                    <canvas id="batchQualityChart" style="max-height: 280px;"></canvas>
+                <div class="qc-card-body">
+                    <canvas id="batchQualityChart" style="max-height: 270px;"></canvas>
                 </div>
             </div>
         </div>
 
         <div class="col-lg-5">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                    <span class="fw-bold"><i class="bi bi-pie-chart-fill text-danger me-1"></i> Phân bố 6 loại khuyết tật</span>
-                    <div class="btn-group btn-group-sm" role="group">
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-pie-chart-fill text-danger"></i>
+                        <span>Phân bố 6 loại khuyết tật</span>
+                    </h2>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Chế độ biểu đồ khuyết tật">
                         <button type="button"
                                 class="btn"
                                 :class="chartMode === 'bar' ? 'btn-primary' : 'btn-outline-secondary'"
@@ -104,52 +155,68 @@ $recentInspections = $recentInspections ?? [];
                                 @click="chartMode = 'doughnut'; window.renderDefectChart('doughnut')">Tròn</button>
                     </div>
                 </div>
-                <div class="card-body d-flex align-items-center justify-content-center">
-                    <canvas id="defectTypeChart" style="max-height: 280px;"></canvas>
+                <div class="qc-card-body d-flex align-items-center justify-content-center">
+                    <canvas id="defectTypeChart" style="max-height: 270px;"></canvas>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Charts Row 2: Daily Trend Line Chart + Operator Performance -->
+    <!-- Charts Row 2: Daily Trend + Recent Inspections -->
     <div class="row g-4 mb-4">
         <div class="col-lg-7">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                    <span class="fw-bold"><i class="bi bi-graph-up text-success me-1"></i> Xu hướng kiểm định theo ngày (14 ngày gần nhất)</span>
-                    <span class="small text-muted"><code>sp_get_daily_qc_report</code></span>
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-graph-up-arrow text-success"></i>
+                        <span>Xu hướng kiểm định (14 ngày)</span>
+                    </h2>
+                    <code class="small text-muted">sp_get_daily_qc_report</code>
                 </div>
-                <div class="card-body">
-                    <canvas id="dailyTrendChart" style="max-height: 260px;"></canvas>
+                <div class="qc-card-body">
+                    <canvas id="dailyTrendChart" style="max-height: 255px;"></canvas>
                 </div>
             </div>
         </div>
 
         <div class="col-lg-5">
-            <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white fw-bold py-3">
-                    <i class="bi bi-people-fill text-primary me-1"></i> Hoạt động nhân viên QC
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-clock-history text-primary"></i>
+                        <span>Kiểm định gần nhất</span>
+                    </h2>
+                    <a href="index.php?page=inspection" class="small fw-semibold text-decoration-none">Xem tất cả &rarr;</a>
                 </div>
                 <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle mb-0">
-                        <thead class="table-light small text-uppercase text-muted">
-                            <tr>
-                                <th>Nhân viên</th>
-                                <th>Vai trò</th>
-                                <th class="text-center">Đã tải</th>
-                                <th class="text-center">Sửa nhãn</th>
-                            </tr>
-                        </thead>
+                    <table class="table table-modern mb-0">
                         <tbody>
-                            <?php if (empty($operatorStats)): ?>
-                                <tr><td colspan="4" class="text-center py-4 text-muted small">Chưa có dữ liệu thống kê nhân viên.</td></tr>
+                            <?php if (empty($recentInspections)): ?>
+                                <tr><td class="text-center py-4 text-muted small">Chưa có bản ghi kiểm định nào.</td></tr>
                             <?php else: ?>
-                                <?php foreach ($operatorStats as $op): ?>
+                                <?php foreach ($recentInspections as $ri): ?>
+                                    <?php $thumbSrc = !empty($ri['result_image']) ? (string)$ri['result_image'] : (string)($ri['original_image'] ?? ''); ?>
                                     <tr>
-                                        <td class="small fw-semibold"><?= htmlspecialchars($op['full_name']) ?></td>
-                                        <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($op['role']) ?></span></td>
-                                        <td class="text-center fw-bold text-primary"><?= (int)$op['uploaded_count'] ?></td>
-                                        <td class="text-center text-warning-emphasis fw-semibold"><?= (int)$op['override_count'] ?></td>
+                                        <td style="width: 64px;">
+                                            <a href="index.php?page=inspection_detail&id=<?= (int)$ri['id'] ?>">
+                                                <img src="<?= htmlspecialchars($thumbSrc, ENT_QUOTES, 'UTF-8') ?>" alt="Mẫu <?= htmlspecialchars((string)$ri['product_code'], ENT_QUOTES, 'UTF-8') ?>" class="qc-thumb">
+                                            </a>
+                                        </td>
+                                        <td>
+                                            <a href="index.php?page=inspection_detail&id=<?= (int)$ri['id'] ?>" class="fw-semibold text-decoration-none font-mono small d-block">
+                                                <?= htmlspecialchars((string)$ri['product_code'], ENT_QUOTES, 'UTF-8') ?>
+                                            </a>
+                                            <span class="text-muted font-mono" style="font-size: 0.74rem;"><?= htmlspecialchars((string)($ri['batch_no'] ?? 'N/A'), ENT_QUOTES, 'UTF-8') ?></span>
+                                        </td>
+                                        <td class="text-end">
+                                            <?php if (($ri['final_status'] ?? '') === 'OK'): ?>
+                                                <span class="status-pill status-ok"><i class="bi bi-check-circle-fill"></i> Đạt</span>
+                                            <?php elseif (($ri['final_status'] ?? '') === 'DEFECT'): ?>
+                                                <span class="status-pill status-defect"><i class="bi bi-exclamation-triangle-fill"></i> Lỗi (<?= (int)($ri['defect_count'] ?? 0) ?>)</span>
+                                            <?php else: ?>
+                                                <span class="status-pill status-pending"><i class="bi bi-clock"></i> Chưa chấm</span>
+                                            <?php endif; ?>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -160,57 +227,99 @@ $recentInspections = $recentInspections ?? [];
         </div>
     </div>
 
-    <!-- Batch Summary Table -->
-    <div class="card shadow-sm border-0">
-        <div class="card-header bg-white fw-bold py-3 d-flex justify-content-between align-items-center">
-            <span><i class="bi bi-table text-secondary me-1"></i> Chi tiết hiệu suất theo Lô sản xuất</span>
-            <a href="index.php?page=batches" class="btn btn-sm btn-outline-primary">Quản lý Lô &amp; Ngưỡng lỗi &rarr;</a>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light small text-uppercase text-muted">
-                    <tr>
-                        <th>Mã Lô</th>
-                        <th>Vật liệu / Dây chuyền</th>
-                        <th class="text-center">Đã quét</th>
-                        <th class="text-center">Đạt (OK)</th>
-                        <th class="text-center">Lỗi (DEFECT)</th>
-                        <th class="text-center">Chưa chấm</th>
-                        <th class="text-end">Tỷ lệ Đạt</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($batchSummary)): ?>
-                        <tr>
-                            <td colspan="7" class="text-center py-4 text-muted">Chưa có dữ liệu lô sản xuất.</td>
-                        </tr>
-                    <?php else: ?>
-                        <?php foreach ($batchSummary as $b): ?>
+    <!-- Row 3: Batch Performance + Operator Activity -->
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-boxes text-primary"></i>
+                        <span>Hiệu suất theo Lô sản xuất</span>
+                    </h2>
+                    <a href="index.php?page=batches" class="btn btn-sm btn-outline-secondary">Quản lý Lô &rarr;</a>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-modern mb-0">
+                        <thead>
                             <tr>
-                                <td class="fw-bold">
-                                    <a href="index.php?page=inspection&keyword=<?= urlencode($b['batch_no']) ?>" class="text-decoration-none">
-                                        <?= htmlspecialchars($b['batch_no']) ?>
-                                    </a>
-                                </td>
-                                <td class="small">
-                                    <div><?= htmlspecialchars($b['material_type'] ?? 'Chưa khai báo') ?></div>
-                                    <span class="text-muted"><?= htmlspecialchars($b['production_line'] ?? '--') ?></span>
-                                </td>
-                                <td class="text-center fw-semibold"><?= (int)$b['total_inspected'] ?></td>
-                                <td class="text-center text-success fw-semibold"><?= (int)$b['ok_count'] ?></td>
-                                <td class="text-center text-danger fw-semibold"><?= (int)$b['defect_count'] ?></td>
-                                <td class="text-center text-warning-emphasis"><?= (int)$b['pending_count'] ?></td>
-                                <td class="text-end">
-                                    <?php $pct = (float)($b['pass_rate_pct'] ?? 0); ?>
-                                    <span class="badge <?= $pct >= 80 ? 'bg-success-subtle text-success' : ($pct >= 50 ? 'bg-warning-subtle text-warning-emphasis' : 'bg-danger-subtle text-danger') ?>">
-                                        <?= number_format($pct, 1) ?>%
-                                    </span>
-                                </td>
+                                <th>Mã Lô</th>
+                                <th>Vật liệu / Dây chuyền</th>
+                                <th class="text-center">Đã quét</th>
+                                <th class="text-center">Đạt / Lỗi</th>
+                                <th class="text-end">Tỷ lệ Đạt</th>
                             </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($batchSummary)): ?>
+                                <tr><td colspan="5" class="text-center py-4 text-muted">Chưa có dữ liệu lô sản xuất.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($batchSummary as $b): ?>
+                                    <?php $pct = (float)($b['pass_rate_pct'] ?? 0); ?>
+                                    <tr>
+                                        <td class="fw-semibold font-mono small">
+                                            <a href="index.php?page=inspection&keyword=<?= urlencode((string)$b['batch_no']) ?>" class="text-decoration-none">
+                                                <?= htmlspecialchars((string)$b['batch_no'], ENT_QUOTES, 'UTF-8') ?>
+                                            </a>
+                                        </td>
+                                        <td class="small">
+                                            <div class="fw-medium"><?= htmlspecialchars((string)($b['material_type'] ?? 'Chưa khai báo'), ENT_QUOTES, 'UTF-8') ?></div>
+                                            <span class="text-muted"><?= htmlspecialchars((string)($b['production_line'] ?? '--'), ENT_QUOTES, 'UTF-8') ?></span>
+                                        </td>
+                                        <td class="text-center font-mono fw-semibold"><?= (int)($b['total_inspected'] ?? 0) ?></td>
+                                        <td class="text-center font-mono small">
+                                            <span style="color: var(--qc-ok);" class="fw-semibold"><?= (int)($b['ok_count'] ?? 0) ?></span>
+                                            <span class="text-muted">/</span>
+                                            <span style="color: var(--qc-defect);" class="fw-semibold"><?= (int)($b['defect_count'] ?? 0) ?></span>
+                                        </td>
+                                        <td class="text-end">
+                                            <span class="status-pill font-mono <?= $pct >= 80 ? 'status-ok' : ($pct >= 50 ? 'status-pending' : 'status-defect') ?>">
+                                                <?= number_format($pct, 1) ?>%
+                                            </span>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="qc-card h-100">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-people-fill text-primary"></i>
+                        <span>Hoạt động nhân viên QC</span>
+                    </h2>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-modern mb-0">
+                        <thead>
+                            <tr>
+                                <th>Nhân viên</th>
+                                <th>Vai trò</th>
+                                <th class="text-center">Đã tải</th>
+                                <th class="text-center">Sửa nhãn</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($operatorStats)): ?>
+                                <tr><td colspan="4" class="text-center py-4 text-muted small">Chưa có dữ liệu.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($operatorStats as $op): ?>
+                                    <tr>
+                                        <td class="small fw-semibold"><?= htmlspecialchars((string)($op['full_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                                        <td><span class="status-pill status-neutral font-mono"><?= htmlspecialchars((string)($op['role'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span></td>
+                                        <td class="text-center font-mono fw-bold text-primary"><?= (int)($op['uploaded_count'] ?? 0) ?></td>
+                                        <td class="text-center font-mono fw-semibold" style="color: var(--qc-pending);"><?= (int)($op['override_count'] ?? 0) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -221,56 +330,78 @@ document.addEventListener('DOMContentLoaded', () => {
     const defectData = <?= json_encode($defectStats, JSON_UNESCAPED_UNICODE) ?>;
     const trendData = <?= json_encode($dailyTrend, JSON_UNESCAPED_UNICODE) ?>;
 
-    // 1. Batch Quality Stacked Bar Chart
-    const batchCtx = document.getElementById('batchQualityChart');
-    if (batchCtx) {
-        new Chart(batchCtx, {
+    const getPalette = () => {
+        const isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+        return {
+            text: isDark ? '#94a3b8' : '#475569',
+            grid: isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.22)'
+        };
+    };
+
+    Chart.defaults.font.family = '"Fira Sans", system-ui, sans-serif';
+    Chart.defaults.color = getPalette().text;
+
+    let batchChart = null;
+    let defectChart = null;
+    let trendChart = null;
+
+    const renderBatchChart = () => {
+        const ctx = document.getElementById('batchQualityChart');
+        if (!ctx) return;
+        if (batchChart) batchChart.destroy();
+        const pal = getPalette();
+        batchChart = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: batchData.map(b => b.batch_no),
                 datasets: [
-                    { label: 'Đạt (OK)', data: batchData.map(b => Number(b.ok_count)), backgroundColor: '#10b981', borderRadius: 4 },
-                    { label: 'Lỗi (DEFECT)', data: batchData.map(b => Number(b.defect_count)), backgroundColor: '#ef4444', borderRadius: 4 },
-                    { label: 'Chưa chấm', data: batchData.map(b => Number(b.pending_count)), backgroundColor: '#f59e0b', borderRadius: 4 }
+                    { label: 'Đạt (OK)', data: batchData.map(b => Number(b.ok_count)), backgroundColor: '#059669', borderRadius: 5 },
+                    { label: 'Lỗi (DEFECT)', data: batchData.map(b => Number(b.defect_count)), backgroundColor: '#dc2626', borderRadius: 5 },
+                    { label: 'Chưa chấm', data: batchData.map(b => Number(b.pending_count)), backgroundColor: '#d97706', borderRadius: 5 }
                 ]
             },
             options: {
                 responsive: true,
-                scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }
-            }
-        });
-    }
-
-    // 2. Defect Type Chart (Bar / Doughnut switcher via Alpine.js)
-    let defectChartInstance = null;
-    window.renderDefectChart = (mode) => {
-        const ctx = document.getElementById('defectTypeChart');
-        if (!ctx) return;
-        if (defectChartInstance) defectChartInstance.destroy();
-
-        const labels = defectData.length ? defectData.map(d => d.display_name_vi || d.defect_code) : ['Chưa có dữ liệu'];
-        const counts = defectData.length ? defectData.map(d => Number(d.occurrence_count)) : [0];
-        const colors = ['#ef4444', '#f97316', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981'];
-
-        defectChartInstance = new Chart(ctx, {
-            type: mode,
-            data: {
-                labels: labels,
-                datasets: [{ label: 'Số lần xuất hiện', data: counts, backgroundColor: colors, borderWidth: 1 }]
-            },
-            options: {
-                responsive: true,
-                plugins: { legend: { display: mode === 'doughnut', position: 'bottom' } },
-                scales: mode === 'bar' ? { y: { beginAtZero: true, ticks: { precision: 0 } } } : {}
+                plugins: { legend: { position: 'bottom', labels: { color: pal.text, boxWidth: 12, usePointStyle: true } } },
+                scales: {
+                    x: { stacked: true, ticks: { color: pal.text }, grid: { display: false } },
+                    y: { stacked: true, beginAtZero: true, ticks: { precision: 0, color: pal.text }, grid: { color: pal.grid } }
+                }
             }
         });
     };
-    window.renderDefectChart('bar');
 
-    // 3. Daily Trend Line Chart
-    const trendCtx = document.getElementById('dailyTrendChart');
-    if (trendCtx) {
-        new Chart(trendCtx, {
+    window.renderDefectChart = (mode) => {
+        const ctx = document.getElementById('defectTypeChart');
+        if (!ctx) return;
+        if (defectChart) defectChart.destroy();
+        const pal = getPalette();
+        const labels = defectData.length ? defectData.map(d => d.display_name_vi || d.defect_code) : ['Chưa có dữ liệu'];
+        const counts = defectData.length ? defectData.map(d => Number(d.occurrence_count)) : [0];
+        const colors = ['#dc2626', '#ea580c', '#d97706', '#0284c7', '#4f46e5', '#059669'];
+
+        defectChart = new Chart(ctx, {
+            type: mode,
+            data: {
+                labels: labels,
+                datasets: [{ label: 'Số lần xuất hiện', data: counts, backgroundColor: colors, borderRadius: mode === 'bar' ? 5 : 0, borderWidth: 0 }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: mode === 'doughnut', position: 'bottom', labels: { color: pal.text, boxWidth: 12, usePointStyle: true } } },
+                scales: mode === 'bar'
+                    ? { x: { ticks: { color: pal.text }, grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0, color: pal.text }, grid: { color: pal.grid } } }
+                    : {}
+            }
+        });
+    };
+
+    const renderTrendChart = () => {
+        const ctx = document.getElementById('dailyTrendChart');
+        if (!ctx) return;
+        if (trendChart) trendChart.destroy();
+        const pal = getPalette();
+        trendChart = new Chart(ctx, {
             type: 'line',
             data: {
                 labels: trendData.length ? trendData.map(r => r.inspection_date) : ['Chưa có dữ liệu'],
@@ -278,27 +409,51 @@ document.addEventListener('DOMContentLoaded', () => {
                     {
                         label: 'Đạt chuẩn (OK)',
                         data: trendData.length ? trendData.map(r => Number(r.passed_count)) : [0],
-                        borderColor: '#10b981',
-                        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                        borderColor: '#059669',
+                        backgroundColor: 'rgba(5, 150, 105, 0.12)',
                         fill: true,
-                        tension: 0.35
+                        tension: 0.35,
+                        pointRadius: 3.5
                     },
                     {
                         label: 'Có lỗi (DEFECT)',
                         data: trendData.length ? trendData.map(r => Number(r.failed_count)) : [0],
-                        borderColor: '#ef4444',
-                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                        borderColor: '#dc2626',
+                        backgroundColor: 'rgba(220, 38, 38, 0.10)',
                         fill: true,
-                        tension: 0.35
+                        tension: 0.35,
+                        pointRadius: 3.5
                     }
                 ]
             },
             options: {
                 responsive: true,
-                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                plugins: { legend: { position: 'bottom', labels: { color: pal.text, boxWidth: 12, usePointStyle: true } } },
+                scales: {
+                    x: { ticks: { color: pal.text }, grid: { display: false } },
+                    y: { beginAtZero: true, ticks: { precision: 0, color: pal.text }, grid: { color: pal.grid } }
+                }
             }
         });
-    }
+    };
+
+    let currentDefectMode = 'bar';
+    const origRenderDefect = window.renderDefectChart;
+    window.renderDefectChart = (mode) => {
+        currentDefectMode = mode;
+        origRenderDefect(mode);
+    };
+
+    renderBatchChart();
+    window.renderDefectChart('bar');
+    renderTrendChart();
+
+    window.addEventListener('qc-theme-changed', () => {
+        Chart.defaults.color = getPalette().text;
+        renderBatchChart();
+        window.renderDefectChart(currentDefectMode);
+        renderTrendChart();
+    });
 });
 </script>
 

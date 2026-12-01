@@ -1,211 +1,230 @@
 <?php
-$pageTitle = "Quản lý Mô hình AI & Active Learning";
+$pageTitle = 'Mô hình AI & Active Learning';
 ob_start();
 $models = $models ?? [];
 $verifiedSamples = $verifiedSamples ?? [];
 ?>
 
 <div x-data="{ showAddModel: false }">
-<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
-    <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-cpu text-primary me-2"></i>Quản lý Phiên bản Mô hình AI &amp; Active Learning</h4>
-        <p class="text-muted small mb-0">Theo dõi độ chính xác các mô hình trong <code>model_registry</code> và xuất dữ liệu đã QC duyệt để tái huấn luyện YOLOv8</p>
-    </div>
-    <div class="d-flex gap-2">
-        <button type="button" class="btn btn-primary btn-sm" @click="showAddModel = !showAddModel">
-            <i class="bi bi-plus-circle me-1"></i> Đăng ký mô hình mới
-        </button>
-        <a href="index.php?page=export_active_learning" class="btn btn-success btn-sm fw-semibold">
-            <i class="bi bi-braces me-1"></i> Xuất Dataset Active Learning (JSON)
-        </a>
-    </div>
-</div>
-
-<!-- Form đăng ký mô hình mới -->
-<div class="card shadow-sm border-0 mb-4" x-show="showAddModel" x-cloak>
-    <div class="card-header bg-white fw-bold py-3">
-        <i class="bi bi-plus-square text-primary me-1"></i> Đăng ký phiên bản mô hình mới
-    </div>
-    <div class="card-body">
-        <form method="POST" action="index.php?page=models" class="row g-3">
-            <?= \App\Services\SecurityHelper::csrfField() ?>
-            <input type="hidden" name="create_model" value="1">
-            <div class="col-md-3">
-                <label class="form-label small fw-semibold">Tên phiên bản <span class="text-danger">*</span></label>
-                <input type="text" name="model_version" class="form-control form-control-sm" placeholder="yolov8s-surface-v2" required>
+    <div class="page-header">
+        <div>
+            <div class="page-eyebrow">
+                <i class="bi bi-cpu-fill"></i>
+                <span>Deep Learning &amp; Re-training</span>
             </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-semibold">Kiến trúc</label>
-                <input type="text" name="architecture" class="form-control form-control-sm" value="YOLOv8 Small">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-semibold">Dataset</label>
-                <input type="text" name="dataset_name" class="form-control form-control-sm" value="NEU-DET + GC10">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-semibold">mAP@50 (0–1)</label>
-                <input type="number" step="0.001" min="0" max="1" name="map50" class="form-control form-control-sm" placeholder="0.912">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-semibold">Ngưỡng mặc định</label>
-                <input type="number" step="0.05" min="0.05" max="0.99" name="default_conf_threshold" class="form-control form-control-sm" value="0.45">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label small fw-semibold">Đường dẫn weights</label>
-                <input type="text" name="weights_path" class="form-control form-control-sm" value="service-python/models/best.pt">
-            </div>
-            <div class="col-md-6">
-                <label class="form-label small fw-semibold">Ghi chú</label>
-                <input type="text" name="notes" class="form-control form-control-sm" placeholder="Mô hình fine-tune với ảnh thực tế...">
-            </div>
-            <div class="col-md-2 d-flex align-items-end">
-                <div class="form-check form-switch mb-1">
-                    <input class="form-check-input" type="checkbox" name="is_active" id="new_model_active" checked>
-                    <label class="form-check-label small" for="new_model_active">Kích hoạt</label>
-                </div>
-            </div>
-            <div class="col-12 text-end">
-                <button type="button" class="btn btn-light btn-sm" @click="showAddModel = false">Đóng</button>
-                <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Lưu mô hình</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<?php if (!empty($message)): ?>
-    <div class="alert alert-success alert-dismissible fade show">
-        <i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($message) ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-<?php endif; ?>
-
-<?php if (!empty($error)): ?>
-    <div class="alert alert-danger alert-dismissible fade show">
-        <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($error) ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-<?php endif; ?>
-
-<!-- Bảng mô hình AI đã đăng ký -->
-<div class="row g-4 mb-4">
-    <?php if (empty($models)): ?>
-        <div class="col-12">
-            <div class="alert alert-info">Chưa có mô hình nào trong bảng <code>model_registry</code>.</div>
+            <h1 class="page-title">Phiên Bản Mô Hình AI &amp; Active Learning</h1>
+            <p class="page-subtitle">Theo dõi độ chính xác các mô hình trong <code>model_registry</code> và xuất dữ liệu đã QC xác thực</p>
         </div>
-    <?php else: ?>
-        <?php foreach ($models as $m): ?>
-            <div class="col-lg-6">
-                <div class="card shadow-sm border-0 h-100 <?= !empty($m['is_active']) ? 'border-top border-primary border-4' : '' ?>">
-                    <div class="card-body p-4">
-                        <div class="d-flex justify-content-between align-items-start mb-3">
-                            <div>
-                                <h5 class="fw-bold mb-1 font-monospace"><?= htmlspecialchars($m['model_version']) ?></h5>
-                                <div class="small text-muted">
-                                    Kiến trúc: <strong><?= htmlspecialchars($m['architecture']) ?></strong> &bull;
-                                    Dataset: <code><?= htmlspecialchars($m['dataset_name']) ?></code>
-                                </div>
-                            </div>
-                            <?php if (!empty($m['is_active'])): ?>
-                                <span class="badge bg-success-subtle text-success border border-success">ĐANG KÍCH HOẠT</span>
-                            <?php else: ?>
-                                <span class="badge bg-secondary">TẠM TẮT</span>
-                            <?php endif; ?>
-                        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3" @click="showAddModel = !showAddModel">
+                <i class="bi bi-plus-circle"></i>
+                <span>Đăng ký mô hình</span>
+            </button>
+            <a href="index.php?page=export_active_learning" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold">
+                <i class="bi bi-braces"></i>
+                <span>Xuất Dataset (JSON)</span>
+            </a>
+        </div>
+    </div>
 
-                        <div class="row g-2 text-center small mb-3">
-                            <div class="col-4">
-                                <div class="p-2 bg-light rounded">
-                                    <div class="text-muted">mAP@50</div>
-                                    <div class="fw-bold fs-6 text-primary">
-                                        <?= $m['map50'] !== null ? number_format((float)$m['map50'] * 100, 1) . '%' : '--' ?>
+    <?php if (!empty($message)): ?>
+        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-check-circle-fill"></i>
+            <div><?= htmlspecialchars((string)$message, ENT_QUOTES, 'UTF-8') ?></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+        </div>
+    <?php endif; ?>
+
+    <?php if (!empty($error)): ?>
+        <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <div><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+        </div>
+    <?php endif; ?>
+
+    <!-- Collapsible Register New Model Form -->
+    <div class="qc-card mb-4" x-show="showAddModel" x-cloak style="border-top: 3px solid var(--qc-accent);">
+        <div class="qc-card-header">
+            <h2 class="qc-card-title">
+                <i class="bi bi-plus-square text-primary"></i>
+                <span>Đăng ký phiên bản mô hình mới</span>
+            </h2>
+            <button type="button" class="btn-close" aria-label="Đóng" @click="showAddModel = false"></button>
+        </div>
+        <div class="qc-card-body">
+            <form method="POST" action="index.php?page=models" class="row g-3">
+                <?= \App\Services\SecurityHelper::csrfField() ?>
+                <input type="hidden" name="create_model" value="1">
+                <div class="col-md-3">
+                    <label class="form-label" for="model_version">Tên phiên bản <span class="text-danger">*</span></label>
+                    <input type="text" id="model_version" name="model_version" class="form-control form-control-sm font-mono" placeholder="yolov8s-surface-v2" required>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="architecture">Kiến trúc</label>
+                    <input type="text" id="architecture" name="architecture" class="form-control form-control-sm" value="YOLOv8 Small">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="dataset_name">Dataset</label>
+                    <input type="text" id="dataset_name" name="dataset_name" class="form-control form-control-sm font-mono" value="NEU-DET + GC10">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="map50">mAP@50 (0–1)</label>
+                    <input type="number" id="map50" step="0.001" min="0" max="1" name="map50" class="form-control form-control-sm font-mono" placeholder="0.912">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="default_conf_threshold">Ngưỡng mặc định</label>
+                    <input type="number" id="default_conf_threshold" step="0.05" min="0.05" max="0.99" name="default_conf_threshold" class="form-control form-control-sm font-mono" value="0.45">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="weights_path">Đường dẫn weights</label>
+                    <input type="text" id="weights_path" name="weights_path" class="form-control form-control-sm font-mono" value="service-python/models/best.pt">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="notes">Ghi chú</label>
+                    <input type="text" id="notes" name="notes" class="form-control form-control-sm" placeholder="Mô hình fine-tune với ảnh thực tế...">
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" name="is_active" id="new_model_active" checked>
+                        <label class="form-check-label small fw-semibold" for="new_model_active">Kích hoạt</label>
+                    </div>
+                </div>
+                <div class="col-12 d-flex justify-content-end gap-2 pt-2 border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="showAddModel = false">Đóng</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Lưu mô hình</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Model Registry Cards -->
+    <div class="row g-4 mb-4">
+        <?php if (empty($models)): ?>
+            <div class="col-12">
+                <div class="alert alert-info">Chưa có mô hình nào trong bảng <code>model_registry</code>.</div>
+            </div>
+        <?php else: ?>
+            <?php foreach ($models as $m): ?>
+                <div class="col-lg-6">
+                    <div class="qc-card h-100" style="<?= !empty($m['is_active']) ? 'border-top: 3px solid var(--qc-accent);' : '' ?>">
+                        <div class="qc-card-body">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                                <div>
+                                    <h2 class="h5 fw-bold mb-1 font-mono"><?= htmlspecialchars((string)$m['model_version'], ENT_QUOTES, 'UTF-8') ?></h2>
+                                    <div class="small text-muted">
+                                        Kiến trúc: <strong><?= htmlspecialchars((string)$m['architecture'], ENT_QUOTES, 'UTF-8') ?></strong> ·
+                                        Dataset: <code><?= htmlspecialchars((string)$m['dataset_name'], ENT_QUOTES, 'UTF-8') ?></code>
+                                    </div>
+                                </div>
+                                <?php if (!empty($m['is_active'])): ?>
+                                    <span class="status-pill status-ok">Đang kích hoạt</span>
+                                <?php else: ?>
+                                    <span class="status-pill status-neutral">Tạm tắt</span>
+                                <?php endif; ?>
+                            </div>
+
+                            <div class="row g-2 text-center small mb-3">
+                                <div class="col-4">
+                                    <div class="p-2 rounded-3" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
+                                        <div class="text-muted">mAP@50</div>
+                                        <div class="fw-bold fs-6 font-mono text-primary">
+                                            <?= ($m['map50'] ?? null) !== null ? number_format((float)$m['map50'] * 100, 1) . '%' : '--' ?>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="p-2 rounded-3" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
+                                        <div class="text-muted">Ngưỡng mặc định</div>
+                                        <div class="fw-bold fs-6 font-mono"><?= number_format((float)$m['default_conf_threshold'], 2) ?></div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="p-2 rounded-3" style="background: var(--qc-surface-subtle); border: 1px solid var(--qc-border);">
+                                        <div class="text-muted">Lượt đã chấm</div>
+                                        <div class="fw-bold fs-6 font-mono"><?= (int)($m['usage_count'] ?? 0) ?></div>
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-4">
-                                <div class="p-2 bg-light rounded">
-                                    <div class="text-muted">Ngưỡng mặc định</div>
-                                    <div class="fw-bold fs-6"><?= number_format((float)$m['default_conf_threshold'], 2) ?></div>
+
+                            <p class="small text-muted mb-3"><?= htmlspecialchars((string)($m['notes'] ?? ''), ENT_QUOTES, 'UTF-8') ?></p>
+
+                            <form method="POST" action="index.php?page=models" class="row g-2 align-items-end border-top pt-3">
+                                <?= \App\Services\SecurityHelper::csrfField() ?>
+                                <input type="hidden" name="update_model_config" value="1">
+                                <input type="hidden" name="model_id" value="<?= (int)$m['id'] ?>">
+
+                                <div class="col-5">
+                                    <label class="form-label small mb-1" for="conf_<?= (int)$m['id'] ?>">Ngưỡng tin cậy</label>
+                                    <input type="number" id="conf_<?= (int)$m['id'] ?>" step="0.05" min="0.05" max="0.99" name="default_conf_threshold" class="form-control form-control-sm font-mono" value="<?= number_format((float)$m['default_conf_threshold'], 2) ?>">
                                 </div>
-                            </div>
-                            <div class="col-4">
-                                <div class="p-2 bg-light rounded">
-                                    <div class="text-muted">Lượt đã chấm</div>
-                                    <div class="fw-bold fs-6"><?= (int)($m['usage_count'] ?? 0) ?></div>
+                                <div class="col-4">
+                                    <div class="form-check form-switch mb-1">
+                                        <input class="form-check-input" type="checkbox" name="is_active" id="active_<?= (int)$m['id'] ?>" <?= !empty($m['is_active']) ? 'checked' : '' ?>>
+                                        <label class="form-check-label small" for="active_<?= (int)$m['id'] ?>">Kích hoạt</label>
+                                    </div>
                                 </div>
-                            </div>
+                                <div class="col-3 text-end">
+                                    <button type="submit" class="btn btn-primary btn-sm w-100">Lưu</button>
+                                </div>
+                            </form>
                         </div>
-
-                        <p class="small text-muted mb-3"><?= htmlspecialchars($m['notes'] ?? '') ?></p>
-
-                        <form method="POST" action="index.php?page=models" class="row g-2 align-items-center border-top pt-3">
-                            <?= \App\Services\SecurityHelper::csrfField() ?>
-                            <input type="hidden" name="update_model_config" value="1">
-                            <input type="hidden" name="model_id" value="<?= (int)$m['id'] ?>">
-
-                            <div class="col-5">
-                                <label class="form-label small mb-0 text-muted">Ngưỡng tin cậy</label>
-                                <input type="number" step="0.05" min="0.05" max="0.99" name="default_conf_threshold" class="form-control form-control-sm" value="<?= number_format((float)$m['default_conf_threshold'], 2) ?>">
-                            </div>
-                            <div class="col-4 pt-3">
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" name="is_active" id="active_<?= (int)$m['id'] ?>" <?= !empty($m['is_active']) ? 'checked' : '' ?>>
-                                    <label class="form-check-label small" for="active_<?= (int)$m['id'] ?>">Kích hoạt</label>
-                                </div>
-                            </div>
-                            <div class="col-3 pt-3 text-end">
-                                <button type="submit" class="btn btn-primary btn-sm w-100">Lưu</button>
-                            </div>
-                        </form>
                     </div>
                 </div>
-            </div>
-        <?php endforeach; ?>
-    <?php endif; ?>
-</div>
+            <?php endforeach; ?>
+        <?php endif; ?>
+    </div>
 
-<!-- Khối Active Learning: Các mẫu đã QC kiểm duyệt -->
-<div class="card shadow-sm border-0">
-    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <span class="fw-bold"><i class="bi bi-database-check text-success me-1"></i> Dữ liệu đã được QC xác thực (sẵn sàng cho Active Learning)</span>
-        <span class="badge bg-primary-subtle text-primary"><?= count($verifiedSamples) ?> dòng nhãn hợp lệ</span>
+    <!-- Verified Active Learning Dataset -->
+    <div class="qc-card overflow-hidden">
+        <div class="qc-card-header">
+            <h2 class="qc-card-title">
+                <i class="bi bi-database-check text-success"></i>
+                <span>Dữ liệu đã được QC xác thực (sẵn sàng cho Active Learning)</span>
+            </h2>
+            <span class="status-pill status-accent font-mono"><?= count($verifiedSamples) ?> dòng nhãn</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-modern mb-0">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Mã sản phẩm</th>
+                        <th>Nhãn cuối (QC)</th>
+                        <th>Loại lỗi (đã lọc giả)</th>
+                        <th>Tọa độ Bounding Box</th>
+                        <th>Mô hình gốc</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($verifiedSamples)): ?>
+                        <tr><td colspan="6" class="text-center py-4 text-muted small">Chưa có mẫu xác thực nào.</td></tr>
+                    <?php else: ?>
+                        <?php foreach (array_slice($verifiedSamples, 0, 15) as $vs): ?>
+                            <tr>
+                                <td class="text-muted font-mono small">#<?= (int)$vs['id'] ?></td>
+                                <td class="fw-semibold font-mono"><?= htmlspecialchars((string)$vs['product_code'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td>
+                                    <span class="status-pill <?= ($vs['final_status'] ?? '') === 'OK' ? 'status-ok' : 'status-defect' ?>">
+                                        <?= htmlspecialchars((string)$vs['final_status'], ENT_QUOTES, 'UTF-8') ?>
+                                    </span>
+                                </td>
+                                <td>
+                                    <?= !empty($vs['defect_code'])
+                                        ? '<span class="status-pill status-neutral font-mono">' . htmlspecialchars((string)$vs['defect_code'], ENT_QUOTES, 'UTF-8') . '</span>'
+                                        : '<span class="text-muted small">Không lỗi (Background)</span>' ?>
+                                </td>
+                                <td class="font-mono small">
+                                    <?= $vs['bbox_x1'] !== null ? '[' . (int)$vs['bbox_x1'] . ', ' . (int)$vs['bbox_y1'] . ', ' . (int)$vs['bbox_x2'] . ', ' . (int)$vs['bbox_y2'] . ']' : '--' ?>
+                                </td>
+                                <td><code class="small"><?= htmlspecialchars((string)($vs['model_version'] ?? '--'), ENT_QUOTES, 'UTF-8') ?></code></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
     </div>
-    <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle mb-0">
-            <thead class="table-light small text-uppercase text-muted">
-                <tr>
-                    <th>ID</th>
-                    <th>Mã sản phẩm</th>
-                    <th>Nhãn cuối (QC)</th>
-                    <th>Loại lỗi (đã lọc giả)</th>
-                    <th>Tọa độ Bounding Box</th>
-                    <th>Mô hình gốc</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php if (empty($verifiedSamples)): ?>
-                    <tr><td colspan="6" class="text-center py-4 text-muted small">Chưa có mẫu xác thực nào.</td></tr>
-                <?php else: ?>
-                    <?php foreach (array_slice($verifiedSamples, 0, 15) as $vs): ?>
-                        <tr class="small">
-                            <td class="text-muted">#<?= (int)$vs['id'] ?></td>
-                            <td class="fw-bold"><?= htmlspecialchars($vs['product_code']) ?></td>
-                            <td>
-                                <span class="badge <?= $vs['final_status'] === 'OK' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' ?>">
-                                    <?= htmlspecialchars($vs['final_status']) ?>
-                                </span>
-                            </td>
-                            <td><?= !empty($vs['defect_code']) ? '<span class="badge bg-dark">' . htmlspecialchars($vs['defect_code']) . '</span>' : '<span class="text-muted">Không lỗi (Background)</span>' ?></td>
-                            <td class="font-monospace">
-                                <?= $vs['bbox_x1'] !== null ? "[{$vs['bbox_x1']}, {$vs['bbox_y1']}, {$vs['bbox_x2']}, {$vs['bbox_y2']}]" : '--' ?>
-                            </td>
-                            <td><code><?= htmlspecialchars($vs['model_version'] ?? '--') ?></code></td>
-                        </tr>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
-</div>
 </div>
 
 <?php

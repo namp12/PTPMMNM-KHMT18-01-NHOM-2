@@ -1,5 +1,5 @@
 <?php
-$pageTitle = "Tải ảnh kiểm tra bề mặt mới";
+$pageTitle = 'Kiểm định đơn lẻ';
 ob_start();
 $fieldErrors = $fieldErrors ?? [];
 $oldInput = $oldInput ?? [
@@ -11,26 +11,38 @@ $oldInput = $oldInput ?? [
 ];
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="page-header">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-cloud-arrow-up text-primary me-2"></i>Kiểm định bề mặt mới</h4>
-        <p class="text-muted small mb-0">Tải ảnh sản phẩm để dịch vụ AI (YOLOv8) tự động khoanh vùng và phân loại lỗi</p>
+        <div class="page-eyebrow">
+            <i class="bi bi-cloud-arrow-up-fill"></i>
+            <span>Kiểm định đơn lẻ</span>
+        </div>
+        <h1 class="page-title">Tải Ảnh Bề Mặt Mới</h1>
+        <p class="page-subtitle">Gửi ảnh sản phẩm sang dịch vụ AI FastAPI (YOLOv8 / OpenCV) để tự động khoanh vùng và phân loại 6 nhóm lỗi</p>
     </div>
-    <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left"></i> Quay lại danh sách
-    </a>
+    <div class="d-flex gap-2">
+        <a href="index.php?page=inspection_camera" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+            <i class="bi bi-camera-video"></i>
+            <span>Dùng Camera</span>
+        </a>
+        <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+            <i class="bi bi-arrow-left"></i>
+            <span>Danh sách</span>
+        </a>
+    </div>
 </div>
 
 <?php if (!empty($error)): ?>
-    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-        <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($error) ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <div><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?></div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
     </div>
 <?php endif; ?>
 
 <div class="row g-4"
      x-data="{
-        threshold: '<?= htmlspecialchars($oldInput['confidence_threshold']) ?>',
+        threshold: '<?= htmlspecialchars((string)$oldInput['confidence_threshold'], ENT_QUOTES, 'UTF-8') ?>',
         fileName: '',
         fileSizeKb: 0,
         submitting: false,
@@ -43,53 +55,67 @@ $oldInput = $oldInput ?? [
         }
      }">
     <div class="col-lg-8">
-        <div class="card shadow-sm border-0">
-            <div class="card-body p-4">
+        <div class="qc-card">
+            <div class="qc-card-header">
+                <h2 class="qc-card-title">
+                    <i class="bi bi-sliders text-primary"></i>
+                    <span>Thông số mẫu kiểm định</span>
+                </h2>
+            </div>
+            <div class="qc-card-body">
                 <form method="POST"
                       action="index.php?page=inspection_create"
                       enctype="multipart/form-data"
                       novalidate
                       @submit="submitting = true">
                     <?= \App\Services\SecurityHelper::csrfField() ?>
+
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label for="product_code" class="form-label fw-semibold">Mã sản phẩm <span class="text-danger">*</span></label>
+                            <label for="product_code" class="form-label">Mã sản phẩm <span class="text-danger">*</span></label>
                             <input type="text"
-                                   class="form-control <?= isset($fieldErrors['product_code']) ? 'is-invalid' : '' ?>"
+                                   class="form-control font-mono <?= isset($fieldErrors['product_code']) ? 'is-invalid' : '' ?>"
                                    id="product_code"
                                    name="product_code"
-                                   value="<?= htmlspecialchars($oldInput['product_code']) ?>"
+                                   value="<?= htmlspecialchars((string)$oldInput['product_code'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="VD: STEEL-ROLL-2026-01"
                                    required>
                             <?php if (isset($fieldErrors['product_code'])): ?>
-                                <div class="invalid-feedback"><?= htmlspecialchars($fieldErrors['product_code']) ?></div>
+                                <div class="invalid-feedback"><?= htmlspecialchars((string)$fieldErrors['product_code'], ENT_QUOTES, 'UTF-8') ?></div>
                             <?php endif; ?>
                         </div>
                         <div class="col-md-6">
-                            <label for="batch_no" class="form-label fw-semibold">Mã lô sản xuất</label>
+                            <label for="batch_no" class="form-label">Mã lô sản xuất</label>
                             <input type="text"
-                                   class="form-control"
+                                   class="form-control font-mono"
                                    id="batch_no"
                                    name="batch_no"
                                    list="activeBatchList"
-                                   value="<?= htmlspecialchars($oldInput['batch_no']) ?>"
+                                   value="<?= htmlspecialchars((string)$oldInput['batch_no'], ENT_QUOTES, 'UTF-8') ?>"
                                    placeholder="VD: BATCH-2026-A1">
                             <datalist id="activeBatchList">
                                 <?php foreach (($activeBatches ?? []) as $ab): ?>
-                                    <option value="<?= htmlspecialchars($ab['batch_no']) ?>"><?= htmlspecialchars($ab['material_type'] . ' (' . $ab['production_line'] . ')') ?></option>
+                                    <option value="<?= htmlspecialchars((string)$ab['batch_no'], ENT_QUOTES, 'UTF-8') ?>">
+                                        <?= htmlspecialchars((string)($ab['material_type'] ?? '') . ' (' . ($ab['production_line'] ?? '') . ')', ENT_QUOTES, 'UTF-8') ?>
+                                    </option>
                                 <?php endforeach; ?>
                             </datalist>
                         </div>
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Ảnh bề mặt cần kiểm tra <span class="text-danger">*</span></label>
+                        <label class="form-label" for="surface_image">Ảnh bề mặt cần kiểm tra <span class="text-danger">*</span></label>
                         <div id="dropzone"
-                             class="preview-dropzone <?= isset($fieldErrors['surface_image']) ? 'border-danger bg-danger-subtle' : '' ?>"
-                             onclick="document.getElementById('surface_image').click()">
-                            <i class="bi bi-image fs-1 text-primary d-block mb-2"></i>
+                             class="qc-dropzone <?= isset($fieldErrors['surface_image']) ? 'border-danger' : '' ?>"
+                             role="button"
+                             tabindex="0"
+                             onclick="document.getElementById('surface_image').click()"
+                             @keydown.enter.prevent="document.getElementById('surface_image').click()"
+                             @keydown.space.prevent="document.getElementById('surface_image').click()">
+                            <i class="bi bi-cloud-arrow-up fs-1 text-primary d-block mb-2"></i>
                             <div class="fw-semibold">Kéo thả ảnh vào đây hoặc nhấn để chọn tệp</div>
-                            <div class="text-muted small">Hỗ trợ định dạng: JPG, JPEG, PNG, BMP</div>
+                            <div class="text-muted small mt-1">Định dạng hỗ trợ: <span class="font-mono">JPG, JPEG, PNG, BMP</span></div>
+
                             <input type="file"
                                    id="surface_image"
                                    name="surface_image"
@@ -99,45 +125,49 @@ $oldInput = $oldInput ?? [
                                    required>
 
                             <template x-if="fileName">
-                                <div class="mt-2 badge bg-primary-subtle text-primary px-3 py-2" x-cloak>
-                                    <i class="bi bi-file-earmark-image me-1"></i>
-                                    <span x-text="fileName"></span> (<span x-text="fileSizeKb"></span> KB)
+                                <div class="mt-3 d-inline-flex align-items-center gap-2 status-pill status-accent font-mono" x-cloak>
+                                    <i class="bi bi-file-earmark-image"></i>
+                                    <span x-text="fileName"></span>
+                                    <span>(<span x-text="fileSizeKb"></span> KB)</span>
                                 </div>
                             </template>
 
-                            <div id="previewContainer" class="preview-image-container">
-                                <img id="imagePreview" src="#" alt="Xem trước ảnh" class="img-fluid rounded border shadow-sm" style="max-height: 220px;">
+                            <div id="previewContainer" class="preview-image-container mt-3">
+                                <div class="qc-preview-frame d-inline-block">
+                                    <img id="imagePreview" src="#" alt="Xem trước ảnh bề mặt" class="img-fluid rounded" style="max-height: 220px;">
+                                </div>
                             </div>
                         </div>
                         <?php if (isset($fieldErrors['surface_image'])): ?>
-                            <div class="text-danger small mt-1"><i class="bi bi-exclamation-circle me-1"></i><?= htmlspecialchars($fieldErrors['surface_image']) ?></div>
+                            <div class="text-danger small mt-1"><i class="bi bi-exclamation-circle me-1"></i><?= htmlspecialchars((string)$fieldErrors['surface_image'], ENT_QUOTES, 'UTF-8') ?></div>
                         <?php endif; ?>
                     </div>
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label for="confidence_threshold" class="form-label fw-semibold">
-                                Ngưỡng tin cậy AI: <span class="badge bg-secondary" x-text="Number(threshold || 0.45).toFixed(2)"></span>
+                            <label for="confidence_threshold" class="form-label d-flex justify-content-between">
+                                <span>Ngưỡng tin cậy AI</span>
+                                <span class="status-pill status-neutral font-mono" x-text="Number(threshold || 0.45).toFixed(2)"></span>
                             </label>
                             <input type="number"
                                    step="0.05"
                                    min="0.05"
                                    max="0.99"
-                                   class="form-control <?= isset($fieldErrors['confidence_threshold']) ? 'is-invalid' : '' ?>"
+                                   class="form-control font-mono <?= isset($fieldErrors['confidence_threshold']) ? 'is-invalid' : '' ?>"
                                    id="confidence_threshold"
                                    name="confidence_threshold"
                                    x-model="threshold"
-                                   value="<?= htmlspecialchars($oldInput['confidence_threshold']) ?>">
+                                   value="<?= htmlspecialchars((string)$oldInput['confidence_threshold'], ENT_QUOTES, 'UTF-8') ?>">
                             <div class="text-danger small mt-1" x-show="Number(threshold) < 0.05 || Number(threshold) > 0.99" x-cloak>
                                 Ngưỡng hợp lệ phải nằm trong khoảng 0.05 – 0.99.
                             </div>
                             <?php if (isset($fieldErrors['confidence_threshold'])): ?>
-                                <div class="invalid-feedback"><?= htmlspecialchars($fieldErrors['confidence_threshold']) ?></div>
+                                <div class="invalid-feedback"><?= htmlspecialchars((string)$fieldErrors['confidence_threshold'], ENT_QUOTES, 'UTF-8') ?></div>
                             <?php else: ?>
-                                <div class="form-text small">Mặc định: 0.45 (khoảng hợp lệ 0.05 - 0.99). Giảm xuống nếu muốn bắt cả các vết xước mờ.</div>
+                                <div class="form-text small">Mặc định 0.45. Giảm xuống để bắt các vết xước mảnh.</div>
                             <?php endif; ?>
                         </div>
-                        <div class="col-md-6 d-flex align-items-center pt-4">
+                        <div class="col-md-6 d-flex align-items-center pt-md-4">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="enhance_contrast" name="enhance_contrast" value="1" <?= !empty($oldInput['enhance_contrast']) ? 'checked' : '' ?>>
                                 <label class="form-check-label fw-semibold" for="enhance_contrast">Bật tăng cường tương phản (CLAHE)</label>
@@ -147,12 +177,12 @@ $oldInput = $oldInput ?? [
                     </div>
 
                     <div class="mb-4">
-                        <label for="operator_note" class="form-label fw-semibold">Ghi chú của nhân viên QC</label>
-                        <textarea class="form-control" id="operator_note" name="operator_note" rows="2" placeholder="Nhập mô tả dây chuyền, ca làm việc hoặc ghi chú thêm..."><?= htmlspecialchars($oldInput['operator_note']) ?></textarea>
+                        <label for="operator_note" class="form-label">Ghi chú của nhân viên QC</label>
+                        <textarea class="form-control" id="operator_note" name="operator_note" rows="2" placeholder="Nhập mô tả dây chuyền, ca làm việc hoặc ghi chú thêm..."><?= htmlspecialchars((string)$oldInput['operator_note'], ENT_QUOTES, 'UTF-8') ?></textarea>
                     </div>
 
-                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
-                        <a href="index.php?page=inspection" class="btn btn-light px-4">Hủy bỏ</a>
+                    <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                        <a href="index.php?page=inspection" class="btn btn-outline-secondary px-4">Hủy bỏ</a>
                         <button type="submit" class="btn btn-primary px-4 fw-semibold" :disabled="submitting">
                             <span x-show="!submitting"><i class="bi bi-cpu me-1"></i> Gửi AI phân tích &amp; Lưu kết quả</span>
                             <span x-show="submitting" x-cloak>
@@ -166,26 +196,30 @@ $oldInput = $oldInput ?? [
     </div>
 
     <div class="col-lg-4">
-        <div class="card shadow-sm border-0 mb-3">
-            <div class="card-header bg-white fw-bold py-3">
-                <i class="bi bi-info-circle text-primary me-1"></i> Hướng dẫn kiểm định
+        <div class="qc-card">
+            <div class="qc-card-header">
+                <h2 class="qc-card-title">
+                    <i class="bi bi-info-circle text-primary"></i>
+                    <span>Quy trình &amp; 6 Nhóm lỗi chuẩn</span>
+                </h2>
             </div>
-            <div class="card-body small text-muted">
-                <ol class="ps-3 mb-0">
-                    <li class="mb-2">Nhập chính xác <strong>Mã sản phẩm</strong> và <strong>Mã lô</strong> để phục vụ truy xuất nguồn gốc và tránh tạo bản ghi trùng nếu gửi lại khi đơn đang Chưa chấm.</li>
-                    <li class="mb-2">Chọn ảnh chụp bề mặt rõ nét (không bị rung nhòe).</li>
-                    <li class="mb-2">Hệ thống sẽ chuyển tiếp ảnh qua <strong>FastAPI Service (Python)</strong> để nhận diện 6 loại khuyết tật theo chuẩn NEU-DET:
-                        <ul class="mt-1">
-                            <li><code>crazing</code> (Vết rạn)</li>
-                            <li><code>inclusion</code> (Tạp chất)</li>
-                            <li><code>patches</code> (Mảng bám/biến màu)</li>
-                            <li><code>pitted_surface</code> (Rỗ bề mặt)</li>
-                            <li><code>rolled-in_scale</code> (Vảy cán)</li>
-                            <li><code>scratches</code> (Vết xước)</li>
-                        </ul>
-                    </li>
-                    <li>Nếu dịch vụ Python đang tắt hoặc quá thời gian chờ, ảnh vẫn được lưu ở trạng thái <strong>Chưa chấm</strong> để bạn bấm <strong>Thử lại</strong> sau.</li>
+            <div class="qc-card-body small text-muted">
+                <ol class="ps-3 mb-3">
+                    <li class="mb-2">Nhập chính xác <strong>Mã sản phẩm</strong> và <strong>Mã lô</strong> để truy xuất nguồn gốc và chống trùng bản ghi Pending.</li>
+                    <li class="mb-2">Chọn ảnh chụp bề mặt rõ nét, ít lóa sáng.</li>
+                    <li class="mb-2">Nếu dịch vụ AI tạm ngắt, hệ thống vẫn lưu ảnh ở trạng thái <strong>Chưa chấm</strong> để nhấn <strong>Thử lại</strong> sau.</li>
                 </ol>
+                <div class="pt-2 border-top">
+                    <div class="fw-semibold text-body mb-2">6 lớp khuyết tật NEU-DET:</div>
+                    <div class="d-flex flex-wrap gap-1 font-mono">
+                        <span class="status-pill status-neutral">crazing (Vết rạn)</span>
+                        <span class="status-pill status-neutral">inclusion (Tạp chất)</span>
+                        <span class="status-pill status-neutral">patches (Mảng bám)</span>
+                        <span class="status-pill status-neutral">pitted_surface (Rỗ)</span>
+                        <span class="status-pill status-neutral">rolled-in_scale (Vảy cán)</span>
+                        <span class="status-pill status-neutral">scratches (Vết xước)</span>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
