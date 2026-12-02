@@ -109,9 +109,11 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         </a>
     </div>
 
-    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small d-flex align-items-center gap-2" role="alert">
-        <i class="bi bi-exclamation-triangle-fill"></i>
-        <span x-text="errorMsg"></span>
+    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small" role="alert">
+        <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <span x-text="errorMsg"></span>
+        </div>
     </div>
 
     <div class="row g-4">

@@ -314,60 +314,60 @@ $totalPages = (int)($totalPages ?? 1);
     </div>
 
     <!-- Accessible Quick Image Preview Modal -->
-    <div x-show="previewOpen"
-         x-cloak
-         role="dialog"
-         aria-modal="true"
-         aria-labelledby="quickPreviewTitle"
-         class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-         style="background: rgba(9, 13, 22, 0.78); backdrop-filter: blur(4px); z-index: 1055;"
-         @click.self="previewOpen = false">
-        <div class="qc-card shadow-lg w-100" style="max-width: 920px;">
-            <div class="qc-card-header">
-                <div class="d-flex align-items-center gap-2">
-                    <h2 id="quickPreviewTitle" class="qc-card-title mb-0">
-                        <span>Xem nhanh:</span>
-                        <span class="font-mono text-primary" x-text="previewCode"></span>
-                    </h2>
-                    <span class="status-pill font-mono"
-                          :class="previewStatus === 'OK' ? 'status-ok' : (previewStatus === 'DEFECT' ? 'status-defect' : 'status-pending')"
-                          x-text="previewStatus"></span>
+    <template x-if="previewOpen">
+        <div role="dialog"
+             aria-modal="true"
+             aria-labelledby="quickPreviewTitle"
+             class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
+             style="background: rgba(9, 13, 22, 0.78); backdrop-filter: blur(4px); z-index: 1055;"
+             @click.self="previewOpen = false">
+            <div class="qc-card shadow-lg w-100" style="max-width: 920px;">
+                <div class="qc-card-header">
+                    <div class="d-flex align-items-center gap-2">
+                        <h2 id="quickPreviewTitle" class="qc-card-title mb-0">
+                            <span>Xem nhanh:</span>
+                            <span class="font-mono text-primary" x-text="previewCode"></span>
+                        </h2>
+                        <span class="status-pill font-mono"
+                              :class="previewStatus === 'OK' ? 'status-ok' : (previewStatus === 'DEFECT' ? 'status-defect' : 'status-pending')"
+                              x-text="previewStatus"></span>
+                    </div>
+                    <button type="button"
+                            x-ref="closeModalBtn"
+                            class="btn-close"
+                            aria-label="Đóng xem nhanh"
+                            @click="previewOpen = false"></button>
                 </div>
-                <button type="button"
-                        x-ref="closeModalBtn"
-                        class="btn-close"
-                        aria-label="Đóng xem nhanh"
-                        @click="previewOpen = false"></button>
-            </div>
-            <div class="qc-card-body">
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <div class="small fw-semibold text-muted mb-2 font-mono">ẢNH GỐC</div>
-                        <div class="studio-img-wrap">
-                            <img :src="previewOrig" alt="Ảnh bề mặt gốc">
+                <div class="qc-card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="small fw-semibold text-muted mb-2 font-mono">ẢNH GỐC</div>
+                            <div class="studio-img-wrap">
+                                <img :src="previewOrig" alt="Ảnh bề mặt gốc">
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="small fw-semibold text-muted mb-2 font-mono">ẢNH KHOANH VÙNG AI</div>
+                            <div class="studio-img-wrap d-flex align-items-center justify-content-center" style="min-height: 220px;">
+                                <template x-if="previewRes">
+                                    <img :src="previewRes" alt="Ảnh AI khoanh vùng">
+                                </template>
+                                <template x-if="!previewRes">
+                                    <span class="text-white-50 small p-4">Chưa có ảnh khoanh lỗi AI</span>
+                                </template>
+                            </div>
                         </div>
                     </div>
-                    <div class="col-md-6">
-                        <div class="small fw-semibold text-muted mb-2 font-mono">ẢNH KHOANH VÙNG AI</div>
-                        <div class="studio-img-wrap d-flex align-items-center justify-content-center" style="min-height: 220px;">
-                            <template x-if="previewRes">
-                                <img :src="previewRes" alt="Ảnh AI khoanh vùng">
-                            </template>
-                            <template x-if="!previewRes">
-                                <span class="text-white-50 small p-4">Chưa có ảnh khoanh lỗi AI</span>
-                            </template>
-                        </div>
-                    </div>
                 </div>
-            </div>
-            <div class="qc-card-header border-top border-bottom-0 justify-content-end gap-2">
-                <button type="button" class="btn btn-outline-secondary btn-sm" @click="previewOpen = false">Đóng (Esc)</button>
-                <a :href="'index.php?page=inspection_detail&id=' + previewId" class="btn btn-primary btn-sm px-3">
-                    Mở trang chi tiết &rarr;
-                </a>
+                <div class="qc-card-header border-top border-bottom-0 justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="previewOpen = false">Đóng (Esc)</button>
+                    <a :href="'index.php?page=inspection_detail&id=' + previewId" class="btn btn-primary btn-sm px-3">
+                        Mở trang chi tiết &rarr;
+                    </a>
+                </div>
             </div>
         </div>
-    </div>
+    </template>
 </div>
 
 <?php

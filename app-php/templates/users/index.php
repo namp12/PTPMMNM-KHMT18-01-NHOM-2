@@ -152,36 +152,36 @@ $users = $users ?? [];
     </div>
 
     <!-- Accessible Password Reset Modal -->
-    <div x-show="resetUserId !== null"
-         x-cloak
-         role="dialog"
-         aria-modal="true"
-         aria-labelledby="resetPwTitle"
-         class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-         style="background: rgba(9, 13, 22, 0.72); backdrop-filter: blur(4px); z-index: 1055;"
-         @click.self="resetUserId = null">
-        <div class="qc-card shadow-lg w-100" style="max-width: 420px;">
-            <div class="qc-card-header">
-                <h2 id="resetPwTitle" class="qc-card-title mb-0">
-                    <span>Đặt lại mật khẩu:</span>
-                    <code x-text="resetUsername"></code>
-                </h2>
-                <button type="button" class="btn-close" aria-label="Đóng" @click="resetUserId = null"></button>
+    <template x-if="resetUserId !== null">
+        <div role="dialog"
+             aria-modal="true"
+             aria-labelledby="resetPwTitle"
+             class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
+             style="background: rgba(9, 13, 22, 0.72); backdrop-filter: blur(4px); z-index: 1055;"
+             @click.self="resetUserId = null">
+            <div class="qc-card shadow-lg w-100" style="max-width: 420px;">
+                <div class="qc-card-header">
+                    <h2 id="resetPwTitle" class="qc-card-title mb-0">
+                        <span>Đặt lại mật khẩu:</span>
+                        <code x-text="resetUsername"></code>
+                    </h2>
+                    <button type="button" class="btn-close" aria-label="Đóng" @click="resetUserId = null"></button>
+                </div>
+                <form method="POST" action="index.php?page=users">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <input type="hidden" name="reset_password_user_id" :value="resetUserId">
+                    <div class="qc-card-body">
+                        <label class="form-label" for="new_password_modal">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+                        <input type="password" id="new_password_modal" x-ref="newPasswordInput" name="new_password" class="form-control" minlength="6" required>
+                    </div>
+                    <div class="qc-card-header border-top border-bottom-0 justify-content-end gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @click="resetUserId = null">Hủy (Esc)</button>
+                        <button type="submit" class="btn btn-primary btn-sm">Lưu mật khẩu mới</button>
+                    </div>
+                </form>
             </div>
-            <form method="POST" action="index.php?page=users">
-                <?= \App\Services\SecurityHelper::csrfField() ?>
-                <input type="hidden" name="reset_password_user_id" :value="resetUserId">
-                <div class="qc-card-body">
-                    <label class="form-label" for="new_password_modal">Mật khẩu mới (tối thiểu 6 ký tự)</label>
-                    <input type="password" id="new_password_modal" x-ref="newPasswordInput" name="new_password" class="form-control" minlength="6" required>
-                </div>
-                <div class="qc-card-header border-top border-bottom-0 justify-content-end gap-2">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="resetUserId = null">Hủy (Esc)</button>
-                    <button type="submit" class="btn btn-primary btn-sm">Lưu mật khẩu mới</button>
-                </div>
-            </form>
         </div>
-    </div>
+    </template>
 </div>
 
 <?php

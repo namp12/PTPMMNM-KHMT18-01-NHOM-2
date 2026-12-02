@@ -25,6 +25,9 @@ app-php/public/storage/results/*
 !app-php/public/storage/results/.gitkeep
 !app-php/public/storage/results/sample_*.jpg
 
+# Bộ dữ liệu huấn luyện tải về cục bộ
+data/datasets/
+
 # Python caches & virtual environments
 __pycache__/
 *.py[cod]
