@@ -76,6 +76,6 @@ class UserController
         }
 
         $users = $this->userModel->getAll();
-        require __DIR__ . '/../../templates/users/index.php';
+        require __DIR__ . '/../../templates/users/staff_access.php';
     }
 }

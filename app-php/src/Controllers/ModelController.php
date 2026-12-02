@@ -80,7 +80,7 @@ class ModelController
         $models = $this->registryModel->getAll();
         $verifiedSamples = $this->registryModel->getVerifiedActiveLearningSamples(100);
 
-        require __DIR__ . '/../../templates/models/index.php';
+        require __DIR__ . '/../../templates/models/model_registry.php';
     }
 
     /**

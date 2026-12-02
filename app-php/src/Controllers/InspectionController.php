@@ -65,7 +65,7 @@ class InspectionController
         $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
         $history = $this->historyModel->getByInspectionId($id);
 
-        require __DIR__ . '/../../templates/inspection/print.php';
+        require __DIR__ . '/../../templates/inspection/qc_certificate_print.php';
     }
 
     /**
@@ -79,7 +79,7 @@ class InspectionController
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = $registryModel->getActiveDefaultThreshold();
 
-        require __DIR__ . '/../../templates/inspection/camera.php';
+        require __DIR__ . '/../../templates/inspection/live_camera_station.php';
     }
 
     /**
@@ -198,7 +198,7 @@ class InspectionController
         $totalItems = $this->productModel->countAll($status, $keyword);
         $totalPages = ceil($totalItems / $limit);
 
-        require __DIR__ . '/../../templates/inspection/index.php';
+        require __DIR__ . '/../../templates/inspection/inspection_queue.php';
     }
 
     /**
@@ -338,7 +338,7 @@ class InspectionController
         $batchModel = new BatchModel();
         $activeBatches = $batchModel->getActiveBatchCodes();
 
-        require __DIR__ . '/../../templates/inspection/create.php';
+        require __DIR__ . '/../../templates/inspection/scan_single.php';
     }
 
     /**
@@ -457,7 +457,7 @@ class InspectionController
             }
         }
 
-        require __DIR__ . '/../../templates/inspection/batch.php';
+        require __DIR__ . '/../../templates/inspection/scan_batch.php';
     }
 
     /**
@@ -656,6 +656,6 @@ class InspectionController
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
 
-        require __DIR__ . '/../../templates/inspection/detail.php';
+        require __DIR__ . '/../../templates/inspection/inspection_review.php';
     }
 }

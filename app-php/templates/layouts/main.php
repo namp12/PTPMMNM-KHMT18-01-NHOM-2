@@ -94,7 +94,7 @@ if ($isAdmin) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- Design System Styles -->
-    <link href="assets/css/style.css?v=3.0" rel="stylesheet">
+    <link href="assets/css/qc-design-system.css?v=3.0" rel="stylesheet">
 
     <!-- Chart.js & Alpine.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -272,7 +272,7 @@ if ($isAdmin) {
 <?php endif; ?>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="assets/js/app.js?v=3.0"></script>
+<script src="assets/js/qc-station.js?v=3.0"></script>
 <script>
 function qcShell() {
     return {

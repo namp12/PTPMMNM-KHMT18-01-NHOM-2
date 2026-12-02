@@ -77,6 +77,6 @@ class BatchController
         $batches = $this->batchModel->getAllWithStats();
         $defectCatalog = $this->batchModel->getDefectCatalog();
 
-        require __DIR__ . '/../../templates/batch/index.php';
+        require __DIR__ . '/../../templates/batch/batch_monitor.php';
     }
 }
