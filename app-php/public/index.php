@@ -100,6 +100,11 @@ try {
             $controller->index();
             break;
 
+        case 'batch_print':
+            $controller = new BatchController();
+            $controller->printBatchReport();
+            break;
+
         case 'models':
             $controller = new ModelController();
             $controller->index();
@@ -128,6 +133,11 @@ try {
         case 'inspection_retry':
             $controller = new InspectionController();
             $controller->retry();
+            break;
+
+        case 'inspection_bulk_retry':
+            $controller = new InspectionController();
+            $controller->bulkRetry();
             break;
 
         case 'export_csv':

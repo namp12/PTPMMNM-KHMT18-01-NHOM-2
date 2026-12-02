@@ -461,6 +461,43 @@ class InspectionController
     }
 
     /**
+     * Thử lại chấm điểm AI hàng loạt cho tối đa 10 bản ghi PENDING
+     */
+    public function bulkRetry(): void
+    {
+        AuthController::requireAuth();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            header('Location: index.php?page=inspection');
+            exit;
+        }
+
+        $pendingRows = $this->productModel->getAll('PENDING', '', 10, 0);
+        $publicRoot = __DIR__ . '/../../public/';
+        $resultsDir = $publicRoot . 'storage/results/';
+        if (!is_dir($resultsDir)) {
+            mkdir($resultsDir, 0775, true);
+        }
+
+        foreach ($pendingRows as $row) {
+            $imgPath = $publicRoot . ltrim((string)($row['original_image'] ?? ''), '/');
+            if (!is_file($imgPath)) {
+                continue;
+            }
+            $this->runAiAndPersist(
+                (int)$row['id'],
+                $imgPath,
+                (string)$row['product_code'],
+                0.45,
+                false,
+                $resultsDir
+            );
+        }
+
+        header('Location: index.php?page=inspection');
+        exit;
+    }
+
+    /**
      * Thử lại chấm điểm AI cho bản ghi đang ở trạng thái Chưa chấm (PENDING/ERROR)
      */
     public function retry(): void

@@ -79,4 +79,36 @@ class BatchController
 
         require __DIR__ . '/../../templates/batch/batch_monitor.php';
     }
+
+    /**
+     * In biên bản nghiệm thu chất lượng cho cả Lô sản xuất
+     */
+    public function printBatchReport(): void
+    {
+        AuthController::requireAuth();
+        $batchNo = trim($_GET['batch_no'] ?? '');
+        if ($batchNo === '') {
+            header('Location: index.php?page=batches');
+            exit;
+        }
+
+        $batches = $this->batchModel->getAllWithStats();
+        $batch = null;
+        foreach ($batches as $b) {
+            if ((string)$b['batch_no'] === $batchNo) {
+                $batch = $b;
+                break;
+            }
+        }
+
+        if (!$batch) {
+            header('Location: index.php?page=batches');
+            exit;
+        }
+
+        $productModel = new \App\Models\ProductModel();
+        $items = $productModel->getAll('', $batchNo, 100, 0);
+
+        require __DIR__ . '/../../templates/batch/batch_print.php';
+    }
 }

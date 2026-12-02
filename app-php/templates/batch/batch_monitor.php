@@ -179,6 +179,9 @@ $defectCatalog = $defectCatalog ?? [];
                                     </td>
                                     <td class="text-end">
                                         <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                            <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm" title="In biên bản nghiệm thu lô">
+                                                <i class="bi bi-printer"></i> In
+                                            </a>
                                             <a href="index.php?page=export_csv&keyword=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm" title="Xuất CSV riêng lô này">
                                                 <i class="bi bi-download"></i> CSV
                                             </a>

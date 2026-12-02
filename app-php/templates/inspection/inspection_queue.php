@@ -41,6 +41,15 @@ $totalPages = (int)($totalPages ?? 1);
             <p class="page-subtitle">Tra cứu kết quả AI, xem nhanh ảnh khoanh vùng, thử lại bản ghi lỗi hoặc xuất dữ liệu CSV</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <?php if ((int)($stats['pending_count'] ?? 0) > 0): ?>
+                <form method="POST" action="index.php?page=inspection_bulk_retry" class="m-0">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <button type="submit" class="btn btn-warning btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold" title="Chạy lại AI cho tối đa 10 bản ghi chưa chấm">
+                        <i class="bi bi-arrow-clockwise"></i>
+                        <span>Thử lại Pending (<?= (int)$stats['pending_count'] ?>)</span>
+                    </button>
+                </form>
+            <?php endif; ?>
             <a href="index.php?page=inspection_create" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3">
                 <i class="bi bi-plus-lg"></i>
                 <span>Quét ảnh mới</span>
