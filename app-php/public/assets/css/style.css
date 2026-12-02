@@ -1023,6 +1023,32 @@ input[type="button"],
   border-radius: 8px;
 }
 
+.camera-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: #6366f1;
+  border-style: solid;
+}
+.camera-corner.tl { top: -2px; left: -2px; border-width: 3px 0 0 3px; border-top-left-radius: 6px; }
+.camera-corner.tr { top: -2px; right: -2px; border-width: 3px 3px 0 0; border-top-right-radius: 6px; }
+.camera-corner.bl { bottom: -2px; left: -2px; border-width: 0 0 3px 3px; border-bottom-left-radius: 6px; }
+.camera-corner.br { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; border-bottom-right-radius: 6px; }
+
+.qc-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--qc-defect);
+  display: inline-block;
+  animation: qcPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes qcPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.25); }
+}
+
 /* ==========================================================================
    Optical Studio Viewer & Before/After Comparison Slider
    ========================================================================== */

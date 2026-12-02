@@ -22,7 +22,11 @@ $verifiedSamples = $verifiedSamples ?? [];
             </button>
             <a href="index.php?page=export_active_learning" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold">
                 <i class="bi bi-braces"></i>
-                <span>Xuất Dataset (JSON)</span>
+                <span>Xuất JSON</span>
+            </a>
+            <a href="index.php?page=export_active_learning_yolo" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold">
+                <i class="bi bi-file-earmark-zip"></i>
+                <span>Xuất YOLO (.zip)</span>
             </a>
         </div>
     </div>

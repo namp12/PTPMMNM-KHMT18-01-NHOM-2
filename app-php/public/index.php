@@ -110,6 +110,11 @@ try {
             $controller->exportActiveLearningJson();
             break;
 
+        case 'export_active_learning_yolo':
+            $controller = new ModelController();
+            $controller->exportActiveLearningYolo();
+            break;
+
         case 'users':
             $controller = new UserController();
             $controller->index();

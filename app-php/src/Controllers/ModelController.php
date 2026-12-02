@@ -119,4 +119,105 @@ class ModelController
         echo json_encode(array_values($grouped), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         exit;
     }
+
+    /**
+     * Xuất tập mẫu đã kiểm duyệt QC ra gói ZIP chuẩn Ultralytics YOLOv8
+     * (gồm data.yaml, images/train/*.jpg và labels/train/*.txt)
+     */
+    public function exportActiveLearningYolo(): void
+    {
+        AuthController::requireAuth();
+
+        if (!class_exists('ZipArchive')) {
+            http_response_code(501);
+            echo 'Máy chủ PHP chưa bật extension ZipArchive (php-zip).';
+            exit;
+        }
+
+        $classes = ['crazing', 'inclusion', 'patches', 'pitted_surface', 'rolled-in_scale', 'scratches'];
+        $classMap = array_flip($classes);
+        $publicRoot = realpath(__DIR__ . '/../../public');
+
+        $rows = $this->registryModel->getVerifiedActiveLearningSamples(1000);
+        $grouped = [];
+        foreach ($rows as $r) {
+            $id = (int)$r['id'];
+            if (!isset($grouped[$id])) {
+                $grouped[$id] = [
+                    'product_code' => (string)$r['product_code'],
+                    'image_path'   => (string)$r['original_image'],
+                    'final_status' => (string)$r['final_status'],
+                    'annotations'  => [],
+                ];
+            }
+            if (!empty($r['defect_code']) && $r['final_status'] === 'DEFECT' && isset($classMap[$r['defect_code']])) {
+                $grouped[$id]['annotations'][] = [
+                    'cls' => (int)$classMap[$r['defect_code']],
+                    'x1'  => (int)$r['bbox_x1'],
+                    'y1'  => (int)$r['bbox_y1'],
+                    'x2'  => (int)$r['bbox_x2'],
+                    'y2'  => (int)$r['bbox_y2'],
+                ];
+            }
+        }
+
+        $tmpZip = tempnam(sys_get_temp_dir(), 'qc_yolo_');
+        $zip = new \ZipArchive();
+        if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            http_response_code(500);
+            echo 'Không thể tạo tệp nén ZIP tạm thời.';
+            exit;
+        }
+
+        $yaml = "path: .\ntrain: images/train\nval: images/train\nnc: 6\nnames:\n";
+        foreach ($classes as $idx => $name) {
+            $yaml .= "  {$idx}: {$name}\n";
+        }
+        $zip->addFromString('data.yaml', $yaml);
+
+        foreach ($grouped as $id => $item) {
+            if (!$publicRoot) {
+                continue;
+            }
+            $rel = ltrim(str_replace(['..', '\\'], ['', '/'], $item['image_path']), '/');
+            $absImg = realpath($publicRoot . '/' . $rel);
+            if (!$absImg || strpos($absImg, $publicRoot) !== 0 || !is_file($absImg)) {
+                continue;
+            }
+
+            $dims = @getimagesize($absImg);
+            if (!$dims || empty($dims[0]) || empty($dims[1])) {
+                continue;
+            }
+            $wImg = (float)$dims[0];
+            $hImg = (float)$dims[1];
+
+            $ext = pathinfo($absImg, PATHINFO_EXTENSION) ?: 'jpg';
+            $stem = 'sample_' . $id . '_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $item['product_code']);
+            $zip->addFile($absImg, "images/train/{$stem}.{$ext}");
+
+            $lines = [];
+            foreach ($item['annotations'] as $ann) {
+                $cx = max(0.0, min(1.0, (($ann['x1'] + $ann['x2']) / 2.0) / $wImg));
+                $cy = max(0.0, min(1.0, (($ann['y1'] + $ann['y2']) / 2.0) / $hImg));
+                $bw = max(0.0, min(1.0, ($ann['x2'] - $ann['x1']) / $wImg));
+                $bh = max(0.0, min(1.0, ($ann['y2'] - $ann['y1']) / $hImg));
+                if ($bw > 0 && $bh > 0) {
+                    $lines[] = sprintf('%d %.6f %.6f %.6f %.6f', $ann['cls'], $cx, $cy, $bw, $bh);
+                }
+            }
+            $zip->addFromString("labels/train/{$stem}.txt", implode("\n", $lines));
+        }
+
+        $zip->close();
+
+        $downloadName = 'yolo_active_learning_' . date('Ymd_His') . '.zip';
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+        header('Content-Length: ' . filesize($tmpZip));
+        header('X-Content-Type-Options: nosniff');
+        readfile($tmpZip);
+        @unlink($tmpZip);
+        exit;
+    }
 }

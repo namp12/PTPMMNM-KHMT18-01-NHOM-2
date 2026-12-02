@@ -9,6 +9,10 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         stream: null,
         cameraActive: false,
         scanning: false,
+        autoScan: false,
+        autoIntervalSec: 3,
+        autoTimer: null,
+        soundEnabled: true,
         devices: [],
         selectedDeviceId: '',
         productCode: 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, ''),
@@ -17,6 +21,45 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         enhanceContrast: false,
         errorMsg: '',
         result: null,
+        recentCaptures: [],
+
+        playDefectBeep() {
+            if (!this.soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.22);
+            } catch (e) {}
+        },
+
+        toggleAutoScan() {
+            this.autoScan = !this.autoScan;
+            this.syncAutoTimer();
+        },
+
+        syncAutoTimer() {
+            if (this.autoTimer) {
+                clearInterval(this.autoTimer);
+                this.autoTimer = null;
+            }
+            if (this.autoScan && this.cameraActive) {
+                this.autoTimer = setInterval(() => {
+                    if (!this.scanning && this.cameraActive) {
+                        this.captureAndInspect();
+                    }
+                }, Number(this.autoIntervalSec) * 1000);
+            }
+        },
 
         async startCamera() {
             this.errorMsg = '';
@@ -39,12 +82,15 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                 if (!this.selectedDeviceId && this.devices.length) {
                     this.selectedDeviceId = this.devices[0].deviceId;
                 }
+                this.syncAutoTimer();
             } catch (e) {
                 this.errorMsg = 'Không thể truy cập Camera: ' + (e.message || 'Vui lòng cấp quyền Camera trên trình duyệt hoặc dùng HTTPS/localhost.');
             }
         },
 
         stopCamera() {
+            this.autoScan = false;
+            this.syncAutoTimer();
             if (this.stream) {
                 this.stream.getTracks().forEach(t => t.stop());
                 this.stream = null;
@@ -84,9 +130,24 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                 }
 
                 this.result = data;
+                if (data.status === 'DEFECT') {
+                    this.playDefectBeep();
+                }
+                this.recentCaptures.unshift({
+                    id: data.inspection_id,
+                    code: data.product_code,
+                    status: data.status,
+                    defects: data.defect_count,
+                    thumb: data.result_image || data.original_image
+                });
+                if (this.recentCaptures.length > 5) {
+                    this.recentCaptures.pop();
+                }
                 this.productCode = 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, '');
             } catch (e) {
                 this.errorMsg = e.message;
+                this.autoScan = false;
+                this.syncAutoTimer();
             } finally {
                 this.scanning = false;
             }
@@ -101,12 +162,22 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                 <span>Thị giác máy trực tiếp</span>
             </div>
             <h1 class="page-title">Quét Bề Mặt Từ Camera QC</h1>
-            <p class="page-subtitle">Chụp khung hình sản phẩm trực tiếp trên băng chuyền và nhận phân tích AI tức thì</p>
+            <p class="page-subtitle">Chụp tay hoặc bật Auto-Scan theo chu kỳ trên băng chuyền với cảnh báo âm thanh khi phát hiện lỗi</p>
         </div>
-        <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
-            <i class="bi bi-arrow-left"></i>
-            <span>Danh sách kiểm định</span>
-        </a>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button"
+                    class="btn btn-sm"
+                    :class="soundEnabled ? 'btn-outline-primary' : 'btn-outline-secondary'"
+                    @click="soundEnabled = !soundEnabled"
+                    :title="soundEnabled ? 'Đang bật âm báo lỗi' : 'Đang tắt âm báo'">
+                <i class="bi" :class="soundEnabled ? 'bi-volume-up-fill' : 'bi-volume-mute-fill'"></i>
+                <span x-text="soundEnabled ? 'Âm báo: Bật' : 'Âm báo: Tắt'"></span>
+            </button>
+            <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+                <i class="bi bi-arrow-left"></i>
+                <span>Danh sách</span>
+            </a>
+        </div>
     </div>
 
     <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small" role="alert">
@@ -121,11 +192,13 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
             <div class="qc-card">
                 <div class="qc-card-header flex-wrap">
                     <h2 class="qc-card-title">
-                        <i class="bi bi-webcam text-primary"></i>
+                        <span class="qc-live-dot" x-show="cameraActive" x-cloak></span>
+                        <i class="bi bi-webcam text-primary" x-show="!cameraActive"></i>
                         <span>Khung hình trực tiếp</span>
+                        <span class="status-pill status-accent font-mono" x-show="autoScan" x-cloak>AUTO <span x-text="autoIntervalSec + 's'"></span></span>
                     </h2>
                     <div class="d-flex gap-2 align-items-center">
-                        <select class="form-select form-select-sm" style="max-width: 210px;" x-show="devices.length > 1" x-model="selectedDeviceId" @change="startCamera()" x-cloak>
+                        <select class="form-select form-select-sm" style="max-width: 200px;" x-show="devices.length > 1" x-model="selectedDeviceId" @change="startCamera()" x-cloak>
                             <template x-for="d in devices" :key="d.deviceId">
                                 <option :value="d.deviceId" x-text="d.label || 'Camera'"></option>
                             </template>
@@ -142,7 +215,12 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                     <div class="camera-viewport mb-3">
                         <video x-ref="video" autoplay playsinline muted x-show="cameraActive"></video>
                         <canvas x-ref="canvas" class="d-none"></canvas>
-                        <div x-show="cameraActive" x-cloak class="camera-reticle"></div>
+                        <div x-show="cameraActive" x-cloak class="camera-reticle">
+                            <span class="camera-corner tl"></span>
+                            <span class="camera-corner tr"></span>
+                            <span class="camera-corner bl"></span>
+                            <span class="camera-corner br"></span>
+                        </div>
 
                         <div x-show="!cameraActive" class="text-white-50 text-center p-4">
                             <i class="bi bi-camera-video-off fs-1 d-block mb-2"></i>
@@ -177,15 +255,33 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3 border-top">
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" id="camClahe" x-model="enhanceContrast">
-                            <label class="form-check-label small fw-semibold" for="camClahe">Tăng tương phản CLAHE</label>
+                        <div class="d-flex align-items-center gap-3 flex-wrap">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="camClahe" x-model="enhanceContrast">
+                                <label class="form-check-label small fw-semibold" for="camClahe">CLAHE</label>
+                            </div>
+                            <div class="d-inline-flex align-items-center gap-2">
+                                <button type="button"
+                                        class="btn btn-sm"
+                                        :class="autoScan ? 'btn-warning fw-semibold' : 'btn-outline-secondary'"
+                                        :disabled="!cameraActive"
+                                        @click="toggleAutoScan()">
+                                    <i class="bi" :class="autoScan ? 'bi-pause-circle-fill' : 'bi-arrow-repeat'"></i>
+                                    <span x-text="autoScan ? 'Dừng Auto-Scan' : 'Auto-Scan'"></span>
+                                </button>
+                                <select class="form-select form-select-sm font-mono" style="width: 72px;" x-model="autoIntervalSec" @change="syncAutoTimer()">
+                                    <option value="2">2s</option>
+                                    <option value="3">3s</option>
+                                    <option value="5">5s</option>
+                                </select>
+                            </div>
                         </div>
+
                         <button type="button"
                                 class="btn btn-primary px-4 fw-semibold"
                                 :disabled="!cameraActive || scanning"
                                 @click="captureAndInspect()">
-                            <span x-show="!scanning"><i class="bi bi-aperture me-1"></i> Chụp &amp; Kiểm định ngay</span>
+                            <span x-show="!scanning"><i class="bi bi-aperture me-1"></i> Chụp &amp; Kiểm định</span>
                             <span x-show="scanning" x-cloak>
                                 <span class="spinner-border spinner-border-sm me-1"></span> Đang phân tích AI...
                             </span>
@@ -196,7 +292,7 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         </div>
 
         <div class="col-lg-5">
-            <div class="qc-card h-100">
+            <div class="qc-card mb-4">
                 <div class="qc-card-header">
                     <h2 class="qc-card-title">
                         <i class="bi bi-lightning-charge-fill text-warning"></i>
@@ -207,7 +303,7 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                     <template x-if="!result">
                         <div class="text-center text-muted py-5">
                             <i class="bi bi-bounding-box-circles fs-1 d-block mb-2 opacity-50"></i>
-                            <div class="small">Chụp một ảnh từ camera để xem kết quả khoanh vùng khuyết tật tại đây.</div>
+                            <div class="small">Chụp một ảnh hoặc bật Auto-Scan để xem kết quả khoanh vùng khuyết tật tại đây.</div>
                         </div>
                     </template>
 
@@ -256,6 +352,34 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                                 Mở chi tiết &amp; Sửa nhãn / In phiếu &rarr;
                             </a>
                         </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Session Recent Captures Strip -->
+            <div class="qc-card" x-show="recentCaptures.length > 0" x-cloak>
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-clock-history text-primary"></i>
+                        <span>Lịch sử phiên quét</span>
+                    </h2>
+                    <span class="status-pill status-neutral font-mono" x-text="recentCaptures.length + ' mẫu'"></span>
+                </div>
+                <div class="qc-card-body p-2">
+                    <template x-for="c in recentCaptures" :key="c.id">
+                        <a :href="'index.php?page=inspection_detail&id=' + c.id"
+                           class="d-flex align-items-center justify-content-between gap-2 p-2 rounded-2 text-decoration-none text-body border-bottom">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <img :src="c.thumb" alt="" class="qc-thumb" style="width: 36px; height: 36px;">
+                                <div class="min-w-0">
+                                    <div class="font-mono small fw-semibold text-truncate" x-text="c.code"></div>
+                                    <div class="text-muted font-mono" style="font-size: 0.72rem;" x-text="c.defects + ' lỗi'"></div>
+                                </div>
+                            </div>
+                            <span class="status-pill font-mono"
+                                  :class="c.status === 'OK' ? 'status-ok' : (c.status === 'DEFECT' ? 'status-defect' : 'status-pending')"
+                                  x-text="c.status"></span>
+                        </a>
                     </template>
                 </div>
             </div>
