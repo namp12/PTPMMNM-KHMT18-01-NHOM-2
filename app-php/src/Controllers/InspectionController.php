@@ -275,6 +275,7 @@ class InspectionController
             $rawThreshold = trim($_POST['confidence_threshold'] ?? '0.45');
             $confThreshold = is_numeric($rawThreshold) ? (float)$rawThreshold : -1;
             $enhanceContrast = isset($_POST['enhance_contrast']);
+            $tiledInference = isset($_POST['tiled_inference']);
 
             $oldInput = [
                 'product_code'         => $productCode,
@@ -282,6 +283,7 @@ class InspectionController
                 'confidence_threshold' => $rawThreshold,
                 'operator_note'        => $operatorNote,
                 'enhance_contrast'     => $enhanceContrast,
+                'tiled_inference'      => $tiledInference,
             ];
 
             if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
@@ -367,7 +369,10 @@ class InspectionController
                             $productCode,
                             $confThreshold,
                             $enhanceContrast,
-                            $resultsDir
+                            $resultsDir,
+                            null,
+                            'PENDING',
+                            $tiledInference
                         );
 
                         if ($outcome['success']) {
@@ -622,13 +627,15 @@ class InspectionController
         bool $enhanceContrast,
         string $resultsDir,
         ?int $triggeredByUserId = null,
-        string $previousStatus = 'PENDING'
+        string $previousStatus = 'PENDING',
+        bool $tiledInference = false
     ): array {
         $aiResult = $this->aiClient->inspectImage(
             $imageAbsPath,
             $productCode,
             $confThreshold,
-            $enhanceContrast
+            $enhanceContrast,
+            $tiledInference
         );
 
         if ($aiResult['success'] && isset($aiResult['data'])) {

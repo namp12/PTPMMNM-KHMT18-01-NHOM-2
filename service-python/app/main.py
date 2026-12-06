@@ -146,7 +146,8 @@ async def inspect_surface(
     file: UploadFile = File(..., description="File ảnh bề mặt sản phẩm cần kiểm định"),
     product_code: str = Form(..., description="Mã sản phẩm"),
     confidence_threshold: Optional[float] = Form(None, description="Ngưỡng tin cậy (0.05 - 0.99)"),
-    enhance_contrast: bool = Form(False, description="Tùy chọn tăng cường tương phản CLAHE")
+    enhance_contrast: bool = Form(False, description="Tùy chọn tăng cường tương phản CLAHE"),
+    tiled_inference: bool = Form(False, description="Chế độ quét siêu chi tiết SAHI cho ảnh lớn")
 ):
     """
     Endpoint chính tiếp nhận tệp ảnh tải lên (Multipart Form),
@@ -221,7 +222,10 @@ async def inspect_surface(
         if enhance_contrast:
             image = enhance_contrast_clahe(image)
 
-        defects, annotated_image = detector.detect(image, conf_threshold=confidence_threshold)
+        if tiled_inference:
+            defects, annotated_image = detector.detect_tiled(image, conf_threshold=confidence_threshold)
+        else:
+            defects, annotated_image = detector.detect(image, conf_threshold=confidence_threshold)
 
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
@@ -496,13 +500,6 @@ def _run_retrain_worker(work_dir: str, yaml_path: str, epochs: int, imgsz: int, 
         ts = time.strftime("%Y%m%d_%H%M%S")
         dest_pt = os.path.join(models_dir, f"best_al_{ts}.pt")
 
-        if os.path.isfile(best_pt):
-            shutil.copy2(best_pt, dest_pt)
-            if auto_reload:
-                detector.reload(dest_pt)
-        else:
-            dest_pt = None
-
         metrics = {}
         try:
             if hasattr(results, "results_dict") and isinstance(results.results_dict, dict):
@@ -510,12 +507,27 @@ def _run_retrain_worker(work_dir: str, yaml_path: str, epochs: int, imgsz: int, 
         except Exception:
             pass
 
+        new_map50 = metrics.get("metrics/mAP50(B)")
+        prev_map50 = RETRAIN_STATE.get("metrics", {}).get("metrics/mAP50(B)")
+        should_reload = auto_reload
+        guard_note = ""
+        if should_reload and new_map50 is not None and prev_map50 is not None and new_map50 < (prev_map50 - 0.02):
+            should_reload = False
+            guard_note = f" (Giữ mô hình cũ vì mAP50 mới {new_map50} < {prev_map50})"
+
+        if os.path.isfile(best_pt):
+            shutil.copy2(best_pt, dest_pt)
+            if should_reload:
+                detector.reload(dest_pt)
+        else:
+            dest_pt = None
+
         with _retrain_lock:
             RETRAIN_STATE.update({
                 "status": "completed",
                 "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "progress_pct": 100,
-                "message": "Huấn luyện hoàn tất!" + (" Đã nạp nóng mô hình mới." if (dest_pt and auto_reload) else ""),
+                "message": "Huấn luyện hoàn tất!" + (" Đã nạp nóng mô hình mới." if (dest_pt and should_reload) else guard_note),
                 "new_model_path": dest_pt,
                 "metrics": metrics,
             })

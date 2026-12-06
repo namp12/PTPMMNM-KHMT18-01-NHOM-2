@@ -69,6 +69,70 @@ class SurfaceDefectDetector:
             return self._detect_yolo(image, threshold, annotated_image)
         return self._detect_baseline_heuristic(image, threshold, annotated_image)
 
+    @staticmethod
+    def _iou(a: BoundingBox, b: BoundingBox) -> float:
+        ix1, iy1 = max(a.x1, b.x1), max(a.y1, b.y1)
+        ix2, iy2 = min(a.x2, b.x2), min(a.y2, b.y2)
+        inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+        if inter == 0:
+            return 0.0
+        area_a = max(1, (a.x2 - a.x1) * (a.y2 - a.y1))
+        area_b = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
+        return inter / float(area_a + area_b - inter)
+
+    def _nms_defects(self, defects: List[DefectItem], iou_thresh: float = 0.45) -> List[DefectItem]:
+        ordered = sorted(defects, key=lambda d: d.confidence, reverse=True)
+        kept: List[DefectItem] = []
+        for cand in ordered:
+            if all(self._iou(cand.bbox, k.bbox) < iou_thresh or cand.class_name != k.class_name for k in kept):
+                kept.append(cand)
+        return kept
+
+    def detect_tiled(
+        self,
+        image: np.ndarray,
+        conf_threshold: float = None,
+        tile_size: int = 640,
+        overlap: float = 0.2,
+    ) -> Tuple[List[DefectItem], np.ndarray]:
+        """SAHI-style Tiled Inference cho ảnh độ phân giải lớn để bắt lỗi siêu nhỏ (crazing, rolled_pit)."""
+        if image is None:
+            return [], None
+        h, w = image.shape[:2]
+        if max(h, w) <= tile_size or not (self.is_real_yolo and self.yolo_model is not None):
+            return self.detect(image, conf_threshold)
+
+        threshold = conf_threshold if conf_threshold is not None else config.CONFIDENCE_THRESHOLD
+        stride = max(1, int(tile_size * (1.0 - overlap)))
+        all_defects: List[DefectItem] = []
+
+        for y0 in range(0, h, stride):
+            y1 = min(h, y0 + tile_size)
+            y0 = max(0, y1 - tile_size)
+            for x0 in range(0, w, stride):
+                x1 = min(w, x0 + tile_size)
+                x0 = max(0, x1 - tile_size)
+                tile = image[y0:y1, x0:x1]
+                tile_defects, _ = self._detect_yolo(tile, threshold, tile.copy())
+                for d in tile_defects:
+                    d.bbox.x1 += x0
+                    d.bbox.y1 += y0
+                    d.bbox.x2 += x0
+                    d.bbox.y2 += y0
+                    all_defects.append(d)
+                if x1 == w:
+                    break
+            if y1 == h:
+                break
+
+        merged = self._nms_defects(all_defects, iou_thresh=config.IOU_THRESHOLD)
+        annotated = image.copy()
+        if cv2 is not None:
+            for d in merged:
+                color = DEFECT_COLORS_BGR.get(d.class_name, (0, 165, 255))
+                cv2.rectangle(annotated, (d.bbox.x1, d.bbox.y1), (d.bbox.x2, d.bbox.y2), color, 2)
+        return merged, annotated
+
     def _detect_yolo(self, image: np.ndarray, threshold: float, annotated: np.ndarray) -> Tuple[List[DefectItem], np.ndarray]:
         results = self.yolo_model(image, conf=threshold, iou=config.IOU_THRESHOLD, imgsz=config.IMAGE_SIZE)
         defects: List[DefectItem] = []

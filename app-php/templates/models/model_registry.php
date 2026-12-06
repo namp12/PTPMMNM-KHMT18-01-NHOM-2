@@ -131,6 +131,55 @@ $verifiedSamples = $verifiedSamples ?? [];
         </div>
     </div>
 
+    <!-- mAP50 Evolution Chart -->
+    <?php
+        $chartModels = array_values(array_filter(array_reverse($models ?? []), static fn($m) => isset($m['map50']) && $m['map50'] !== null));
+    ?>
+    <?php if (!empty($chartModels)): ?>
+    <div class="qc-card mb-4">
+        <div class="qc-card-header d-flex align-items-center justify-content-between">
+            <h2 class="qc-card-title mb-0">
+                <i class="bi bi-graph-up-arrow text-success"></i>
+                <span>Tiến hóa độ chính xác AI (mAP50 qua các phiên bản)</span>
+            </h2>
+            <span class="badge bg-light text-dark border"><?= count($chartModels) ?> phiên bản</span>
+        </div>
+        <div class="qc-card-body">
+            <canvas id="map50EvolutionChart" style="max-height: 200px;"></canvas>
+        </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const ctx = document.getElementById('map50EvolutionChart');
+        if (!ctx || typeof Chart === 'undefined') return;
+        const labels = <?= json_encode(array_map(static fn($m) => $m['model_version'], $chartModels), JSON_UNESCAPED_UNICODE) ?>;
+        const values = <?= json_encode(array_map(static fn($m) => round((float)$m['map50'] * 100, 2), $chartModels)) ?>;
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'mAP50 (%)',
+                    data: values,
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                    tension: 0.3,
+                    fill: true,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#059669'
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } } }
+            }
+        });
+    });
+    </script>
+    <?php endif; ?>
+
     <div class="qc-card mb-4" x-show="showAddModel" x-cloak style="border-top: 3px solid var(--qc-accent);">
         <div class="qc-card-header">
             <h2 class="qc-card-title">

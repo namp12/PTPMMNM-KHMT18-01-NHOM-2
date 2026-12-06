@@ -113,7 +113,7 @@ class ModelRegistryModel
                 LEFT JOIN inspection_defects d
                        ON i.id = d.inspection_id AND d.is_false_positive = 0
                 WHERE i.final_status IN ('OK', 'DEFECT')
-                ORDER BY i.updated_at DESC
+                ORDER BY CASE WHEN d.confidence BETWEEN 0.35 AND 0.65 THEN 0 ELSE 1 END ASC, i.updated_at DESC
                 LIMIT :limit
             ");
             $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);

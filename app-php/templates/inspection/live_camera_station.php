@@ -311,11 +311,36 @@ function qcCameraStation(csrfToken, defaultThreshold) {
             }
             if (this.autoScan && this.cameraActive) {
                 this.autoTimer = setInterval(() => {
-                    if (!this.scanning && this.cameraActive) {
+                    if (!this.scanning && this.cameraActive && this.hasFrameChanged()) {
                         this.captureAndInspect();
                     }
                 }, Number(this.autoIntervalSec) * 1000);
             }
+        },
+
+        hasFrameChanged() {
+            const video = this.$refs.video;
+            if (!video || !video.videoWidth) return true;
+            if (!this._motionCanvas) {
+                this._motionCanvas = document.createElement('canvas');
+                this._motionCanvas.width = 64;
+                this._motionCanvas.height = 48;
+                this._motionCtx = this._motionCanvas.getContext('2d', { willReadFrequently: true });
+                this._prevFrameData = null;
+            }
+            this._motionCtx.drawImage(video, 0, 0, 64, 48);
+            const cur = this._motionCtx.getImageData(0, 0, 64, 48).data;
+            if (!this._prevFrameData) {
+                this._prevFrameData = new Uint8ClampedArray(cur);
+                return true;
+            }
+            let diff = 0;
+            for (let i = 0; i < cur.length; i += 4) {
+                diff += Math.abs(cur[i] - this._prevFrameData[i]);
+            }
+            const meanDiff = diff / (64 * 48);
+            this._prevFrameData.set(cur);
+            return meanDiff >= 4.0;
         },
 
         async startCamera() {

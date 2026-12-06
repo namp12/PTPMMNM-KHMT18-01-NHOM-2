@@ -167,11 +167,16 @@ $oldInput = $oldInput ?? [
                                 <div class="form-text small">Mặc định 0.45. Giảm xuống để bắt các vết xước mảnh.</div>
                             <?php endif; ?>
                         </div>
-                        <div class="col-md-6 d-flex align-items-center pt-md-4">
+                        <div class="col-md-6 d-flex flex-column justify-content-center pt-md-3 gap-2">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="enhance_contrast" name="enhance_contrast" value="1" <?= !empty($oldInput['enhance_contrast']) ? 'checked' : '' ?>>
                                 <label class="form-check-label fw-semibold" for="enhance_contrast">Bật tăng cường tương phản (CLAHE)</label>
                                 <div class="form-text small">Khuyên dùng với ảnh kim loại thiếu sáng hoặc mờ.</div>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="tiled_inference" name="tiled_inference" value="1" <?= !empty($oldInput['tiled_inference']) ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="tiled_inference">Quét siêu chi tiết (SAHI Tiled)</label>
+                                <div class="form-text small">Cắt lát ảnh lớn để bắt lỗi siêu nhỏ (crazing, rolled_pit).</div>
                             </div>
                         </div>
                     </div>

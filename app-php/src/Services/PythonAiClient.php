@@ -33,7 +33,8 @@ class PythonAiClient
         string $absoluteImagePath,
         string $productCode,
         ?float $confidenceThreshold = null,
-        bool $enhanceContrast = false
+        bool $enhanceContrast = false,
+        bool $tiledInference = false
     ): array {
         if (!file_exists($absoluteImagePath)) {
             return [
@@ -49,7 +50,8 @@ class PythonAiClient
         $postData = [
             'file' => new CURLFile($absoluteImagePath, $mimeType, basename($absoluteImagePath)),
             'product_code' => $productCode,
-            'enhance_contrast' => $enhanceContrast ? 'true' : 'false'
+            'enhance_contrast' => $enhanceContrast ? 'true' : 'false',
+            'tiled_inference' => $tiledInference ? 'true' : 'false',
         ];
 
         if ($confidenceThreshold !== null) {
