@@ -241,6 +241,11 @@ if ($isAdmin) {
                             </div>
                         </li>
                         <li>
+                            <a class="dropdown-item small py-2" href="index.php?page=profile">
+                                <i class="bi bi-person-badge me-2 text-muted"></i>Hồ sơ cá nhân
+                            </a>
+                        </li>
+                        <li>
                             <a class="dropdown-item small py-2" href="index.php?page=change_password">
                                 <i class="bi bi-key me-2 text-muted"></i>Đổi mật khẩu
                             </a>

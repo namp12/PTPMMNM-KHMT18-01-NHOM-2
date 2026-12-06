@@ -104,6 +104,59 @@ class AuthController
         require __DIR__ . '/../../templates/auth/change_password.php';
     }
 
+    public function profile(): void
+    {
+        $sessionUser = self::requireAuth();
+        $uid = (int)$sessionUser['id'];
+        $db = Database::getConnection();
+        $message = null;
+        $error = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF).';
+            } else {
+                $fullName = trim((string)($_POST['full_name'] ?? ''));
+                if ($fullName === '' || mb_strlen($fullName) > 100) {
+                    $error = 'Họ và tên không được để trống (tối đa 100 ký tự).';
+                } else {
+                    $db->prepare('UPDATE users SET full_name = :fn WHERE id = :id')
+                        ->execute([':fn' => $fullName, ':id' => $uid]);
+                    $_SESSION['user']['full_name'] = $fullName;
+                    $message = 'Đã cập nhật hồ sơ cá nhân.';
+                }
+            }
+        }
+
+        $stmt = $db->prepare('SELECT id, username, full_name, role FROM users WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $uid]);
+        $profile = $stmt->fetch() ?: $sessionUser;
+
+        $uploaded = 0;
+        $overrides = 0;
+        try {
+            $q1 = $db->prepare('SELECT COUNT(*) FROM product_inspections WHERE operator_id = :id');
+            $q1->execute([':id' => $uid]);
+            $uploaded = (int)$q1->fetchColumn();
+        } catch (\Throwable $e) {
+            $uploaded = 0;
+        }
+        try {
+            $q2 = $db->prepare("SELECT COUNT(*) FROM inspection_history WHERE user_id = :id AND action = 'LABEL_OVERRIDE'");
+            $q2->execute([':id' => $uid]);
+            $overrides = (int)$q2->fetchColumn();
+        } catch (\Throwable $e) {
+            $overrides = 0;
+        }
+
+        $myStats = [
+            'uploaded'  => $uploaded,
+            'overrides' => $overrides,
+        ];
+
+        require __DIR__ . '/../../templates/auth/profile.php';
+    }
+
     public function logout(): void
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {

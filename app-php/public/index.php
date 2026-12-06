@@ -60,6 +60,11 @@ try {
             $controller->changePassword();
             break;
 
+        case 'profile':
+            $controller = new AuthController();
+            $controller->profile();
+            break;
+
         case 'dashboard':
             $controller = new InspectionController();
             $controller->dashboard();

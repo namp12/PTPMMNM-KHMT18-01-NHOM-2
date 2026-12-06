@@ -5,231 +5,7 @@ $activeBatches = $activeBatches ?? [];
 $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
 ?>
 
-<div x-data="{
-        stream: null,
-        cameraActive: false,
-        scanning: false,
-        autoScan: false,
-        autoIntervalSec: 3,
-        autoTimer: null,
-        liveDetect: false,
-        liveBusy: false,
-        liveTimer: null,
-        liveStatus: '',
-        liveDefects: 0,
-        liveMs: null,
-        soundEnabled: true,
-        devices: [],
-        selectedDeviceId: '',
-        productCode: 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, ''),
-        batchNo: '',
-        threshold: '<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>',
-        enhanceContrast: false,
-        errorMsg: '',
-        result: null,
-        recentCaptures: [],
-
-        playDefectBeep() {
-            if (!this.soundEnabled) return;
-            try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                const ctx = new AudioCtx();
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(880, ctx.currentTime);
-                gain.gain.setValueAtTime(0.14, ctx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start();
-                osc.stop(ctx.currentTime + 0.22);
-            } catch (e) {}
-        },
-
-        toggleAutoScan() {
-            this.autoScan = !this.autoScan;
-            this.syncAutoTimer();
-        },
-
-        syncAutoTimer() {
-            if (this.autoTimer) {
-                clearInterval(this.autoTimer);
-                this.autoTimer = null;
-            }
-            if (this.autoScan && this.cameraActive) {
-                this.autoTimer = setInterval(() => {
-                    if (!this.scanning && this.cameraActive) {
-                        this.captureAndInspect();
-                    }
-                }, Number(this.autoIntervalSec) * 1000);
-            }
-        },
-
-        async startCamera() {
-            this.errorMsg = '';
-            try {
-                if (this.stream) {
-                    this.stopCamera();
-                }
-                const constraints = {
-                    video: this.selectedDeviceId
-                        ? { deviceId: { exact: this.selectedDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-                        : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-                    audio: false
-                };
-                this.stream = await navigator.mediaDevices.getUserMedia(constraints);
-                this.$refs.video.srcObject = this.stream;
-                this.cameraActive = true;
-
-                const allDevs = await navigator.mediaDevices.enumerateDevices();
-                this.devices = allDevs.filter(d => d.kind === 'videoinput');
-                if (!this.selectedDeviceId && this.devices.length) {
-                    this.selectedDeviceId = this.devices[0].deviceId;
-                }
-                this.syncAutoTimer();
-            } catch (e) {
-                this.errorMsg = 'Không thể truy cập Camera: ' + (e.message || 'Vui lòng cấp quyền Camera trên trình duyệt hoặc dùng HTTPS/localhost.');
-            }
-        },
-
-        toggleLiveDetect() {
-            this.liveDetect = !this.liveDetect;
-            if (this.liveTimer) {
-                clearInterval(this.liveTimer);
-                this.liveTimer = null;
-            }
-            if (this.liveDetect && this.cameraActive) {
-                this.liveTimer = setInterval(() => this.runLiveFrame(), 650);
-            } else {
-                const ov = this.$refs.overlay;
-                if (ov) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
-                this.liveStatus = '';
-            }
-        },
-
-        async runLiveFrame() {
-            if (!this.cameraActive || !this.liveDetect || this.liveBusy) return;
-            this.liveBusy = true;
-            try {
-                const video = this.$refs.video;
-                const canvas = this.$refs.canvas;
-                const overlay = this.$refs.overlay;
-                const w = video.videoWidth || 640;
-                const h = video.videoHeight || 480;
-                canvas.width = w;
-                canvas.height = h;
-                if (overlay.width !== w || overlay.height !== h) {
-                    overlay.width = w;
-                    overlay.height = h;
-                }
-                canvas.getContext('2d').drawImage(video, 0, 0, w, h);
-                const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.78));
-                if (!blob) return;
-
-                const fd = new FormData();
-                fd.append('csrf_token', '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>');
-                fd.append('confidence_threshold', this.threshold);
-                if (this.enhanceContrast) fd.append('enhance_contrast', '1');
-                fd.append('surface_image', blob, 'live.jpg');
-
-                const res = await fetch('index.php?page=api_camera_live', { method: 'POST', body: fd });
-                const data = await res.json();
-                if (!data.success) return;
-
-                this.liveStatus = data.status;
-                this.liveDefects = data.defect_count;
-                this.liveMs = data.processing_time_ms;
-
-                const octx = overlay.getContext('2d');
-                octx.clearRect(0, 0, w, h);
-                octx.lineWidth = 3;
-                octx.font = 'bold 14px "Fira Code", monospace';
-                for (const d of (data.defects || [])) {
-                    const b = d.box || {};
-                    const x1 = b.x1 || 0, y1 = b.y1 || 0, x2 = b.x2 || 0, y2 = b.y2 || 0;
-                    octx.strokeStyle = '#ef4444';
-                    octx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-                    const label = `${d.defect_type || 'defect'} ${Math.round((d.confidence || 0) * 100)}%`;
-                    const tw = octx.measureText(label).width + 10;
-                    octx.fillStyle = '#ef4444';
-                    octx.fillRect(x1, Math.max(0, y1 - 22), tw, 22);
-                    octx.fillStyle = '#ffffff';
-                    octx.fillText(label, x1 + 5, Math.max(15, y1 - 6));
-                }
-            } catch (e) {} finally {
-                this.liveBusy = false;
-            }
-        },
-
-        stopCamera() {
-            this.autoScan = false;
-            this.liveDetect = false;
-            if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
-            this.syncAutoTimer();
-            if (this.stream) {
-                this.stream.getTracks().forEach(t => t.stop());
-                this.stream = null;
-            }
-            this.cameraActive = false;
-        },
-
-        async captureAndInspect() {
-            if (!this.cameraActive || this.scanning) return;
-            this.errorMsg = '';
-            this.scanning = true;
-
-            try {
-                const video = this.$refs.video;
-                const canvas = this.$refs.canvas;
-                canvas.width = video.videoWidth || 640;
-                canvas.height = video.videoHeight || 480;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-                if (!blob) throw new Error('Không thể chụp khung hình từ Camera.');
-
-                const fd = new FormData();
-                fd.append('csrf_token', '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>');
-                fd.append('product_code', this.productCode);
-                fd.append('batch_no', this.batchNo);
-                fd.append('confidence_threshold', this.threshold);
-                if (this.enhanceContrast) fd.append('enhance_contrast', '1');
-                fd.append('surface_image', blob, 'camera_capture.jpg');
-
-                const res = await fetch('index.php?page=api_camera_scan', { method: 'POST', body: fd });
-                const data = await res.json();
-
-                if (!res.ok || !data.success) {
-                    throw new Error(data.error || 'Lỗi khi gửi ảnh từ camera.');
-                }
-
-                this.result = data;
-                if (data.status === 'DEFECT') {
-                    this.playDefectBeep();
-                }
-                this.recentCaptures.unshift({
-                    id: data.inspection_id,
-                    code: data.product_code,
-                    status: data.status,
-                    defects: data.defect_count,
-                    thumb: data.result_image || data.original_image
-                });
-                if (this.recentCaptures.length > 5) {
-                    this.recentCaptures.pop();
-                }
-                this.productCode = 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, '');
-            } catch (e) {
-                this.errorMsg = e.message;
-                this.autoScan = false;
-                this.syncAutoTimer();
-            } finally {
-                this.scanning = false;
-            }
-        }
-     }"
+<div x-data="qcCameraStation('<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>')"
      @beforeunload.window="stopCamera()">
 
     <div class="page-header">
@@ -477,6 +253,236 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
     </div>
 </div>
 
+
+<script>
+function qcCameraStation(csrfToken, defaultThreshold) {
+    return {
+        stream: null,
+        cameraActive: false,
+        scanning: false,
+        autoScan: false,
+        autoIntervalSec: 3,
+        autoTimer: null,
+        liveDetect: false,
+        liveBusy: false,
+        liveTimer: null,
+        liveStatus: '',
+        liveDefects: 0,
+        liveMs: null,
+        soundEnabled: true,
+        devices: [],
+        selectedDeviceId: '',
+        productCode: 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, ''),
+        batchNo: '',
+        threshold: '<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>',
+        enhanceContrast: false,
+        errorMsg: '',
+        result: null,
+        recentCaptures: [],
+
+        playDefectBeep() {
+            if (!this.soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.22);
+            } catch (e) {}
+        },
+
+        toggleAutoScan() {
+            this.autoScan = !this.autoScan;
+            this.syncAutoTimer();
+        },
+
+        syncAutoTimer() {
+            if (this.autoTimer) {
+                clearInterval(this.autoTimer);
+                this.autoTimer = null;
+            }
+            if (this.autoScan && this.cameraActive) {
+                this.autoTimer = setInterval(() => {
+                    if (!this.scanning && this.cameraActive) {
+                        this.captureAndInspect();
+                    }
+                }, Number(this.autoIntervalSec) * 1000);
+            }
+        },
+
+        async startCamera() {
+            this.errorMsg = '';
+            try {
+                if (this.stream) {
+                    this.stopCamera();
+                }
+                const constraints = {
+                    video: this.selectedDeviceId
+                        ? { deviceId: { exact: this.selectedDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+                        : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                };
+                this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                this.$refs.video.srcObject = this.stream;
+                this.cameraActive = true;
+
+                const allDevs = await navigator.mediaDevices.enumerateDevices();
+                this.devices = allDevs.filter(d => d.kind === 'videoinput');
+                if (!this.selectedDeviceId && this.devices.length) {
+                    this.selectedDeviceId = this.devices[0].deviceId;
+                }
+                this.syncAutoTimer();
+            } catch (e) {
+                this.errorMsg = 'Không thể truy cập Camera: ' + (e.message || 'Vui lòng cấp quyền Camera trên trình duyệt hoặc dùng HTTPS/localhost.');
+            }
+        },
+
+        toggleLiveDetect() {
+            this.liveDetect = !this.liveDetect;
+            if (this.liveTimer) {
+                clearInterval(this.liveTimer);
+                this.liveTimer = null;
+            }
+            if (this.liveDetect && this.cameraActive) {
+                this.liveTimer = setInterval(() => this.runLiveFrame(), 650);
+            } else {
+                const ov = this.$refs.overlay;
+                if (ov) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
+                this.liveStatus = '';
+            }
+        },
+
+        async runLiveFrame() {
+            if (!this.cameraActive || !this.liveDetect || this.liveBusy) return;
+            this.liveBusy = true;
+            try {
+                const video = this.$refs.video;
+                const canvas = this.$refs.canvas;
+                const overlay = this.$refs.overlay;
+                const w = video.videoWidth || 640;
+                const h = video.videoHeight || 480;
+                canvas.width = w;
+                canvas.height = h;
+                if (overlay.width !== w || overlay.height !== h) {
+                    overlay.width = w;
+                    overlay.height = h;
+                }
+                canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+                const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.78));
+                if (!blob) return;
+
+                const fd = new FormData();
+                fd.append('csrf_token', '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>');
+                fd.append('confidence_threshold', this.threshold);
+                if (this.enhanceContrast) fd.append('enhance_contrast', '1');
+                fd.append('surface_image', blob, 'live.jpg');
+
+                const res = await fetch('index.php?page=api_camera_live', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!data.success) return;
+
+                this.liveStatus = data.status;
+                this.liveDefects = data.defect_count;
+                this.liveMs = data.processing_time_ms;
+
+                const octx = overlay.getContext('2d');
+                octx.clearRect(0, 0, w, h);
+                octx.lineWidth = 3;
+                octx.font = 'bold 14px "Fira Code", monospace';
+                for (const d of (data.defects || [])) {
+                    const b = d.box || {};
+                    const x1 = b.x1 || 0, y1 = b.y1 || 0, x2 = b.x2 || 0, y2 = b.y2 || 0;
+                    octx.strokeStyle = '#ef4444';
+                    octx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+                    const label = `${d.defect_type || 'defect'} ${Math.round((d.confidence || 0) * 100)}%`;
+                    const tw = octx.measureText(label).width + 10;
+                    octx.fillStyle = '#ef4444';
+                    octx.fillRect(x1, Math.max(0, y1 - 22), tw, 22);
+                    octx.fillStyle = '#ffffff';
+                    octx.fillText(label, x1 + 5, Math.max(15, y1 - 6));
+                }
+            } catch (e) {} finally {
+                this.liveBusy = false;
+            }
+        },
+
+        stopCamera() {
+            this.autoScan = false;
+            this.liveDetect = false;
+            if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
+            this.syncAutoTimer();
+            if (this.stream) {
+                this.stream.getTracks().forEach(t => t.stop());
+                this.stream = null;
+            }
+            this.cameraActive = false;
+        },
+
+        async captureAndInspect() {
+            if (!this.cameraActive || this.scanning) return;
+            this.errorMsg = '';
+            this.scanning = true;
+
+            try {
+                const video = this.$refs.video;
+                const canvas = this.$refs.canvas;
+                canvas.width = video.videoWidth || 640;
+                canvas.height = video.videoHeight || 480;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+                if (!blob) throw new Error('Không thể chụp khung hình từ Camera.');
+
+                const fd = new FormData();
+                fd.append('csrf_token', '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>');
+                fd.append('product_code', this.productCode);
+                fd.append('batch_no', this.batchNo);
+                fd.append('confidence_threshold', this.threshold);
+                if (this.enhanceContrast) fd.append('enhance_contrast', '1');
+                fd.append('surface_image', blob, 'camera_capture.jpg');
+
+                const res = await fetch('index.php?page=api_camera_scan', { method: 'POST', body: fd });
+                const data = await res.json();
+
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || 'Lỗi khi gửi ảnh từ camera.');
+                }
+
+                this.result = data;
+                if (data.status === 'DEFECT') {
+                    this.playDefectBeep();
+                }
+                this.recentCaptures.unshift({
+                    id: data.inspection_id,
+                    code: data.product_code,
+                    status: data.status,
+                    defects: data.defect_count,
+                    thumb: data.result_image || data.original_image
+                });
+                if (this.recentCaptures.length > 5) {
+                    this.recentCaptures.pop();
+                }
+                this.productCode = 'CAM-' + new Date().toISOString().slice(11,19).replace(/:/g, '');
+            } catch (e) {
+                this.errorMsg = e.message;
+                this.autoScan = false;
+                this.syncAutoTimer();
+            } finally {
+                this.scanning = false;
+            }
+        }
+    };
+}
+</script>
 <?php
 $content = ob_get_clean();
 require __DIR__ . '/../layouts/main.php';

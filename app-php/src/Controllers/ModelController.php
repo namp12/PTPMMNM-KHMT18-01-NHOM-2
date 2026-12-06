@@ -104,6 +104,15 @@ class ModelController
             return [];
         }
 
+        $cacheFile = sys_get_temp_dir() . '/qc_local_datasets_cache.json';
+        $forceRefresh = isset($_GET['refresh_datasets']) && $_GET['refresh_datasets'] === '1';
+        if (!$forceRefresh && is_file($cacheFile) && (time() - filemtime($cacheFile)) < 300) {
+            $cached = json_decode((string)file_get_contents($cacheFile), true);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
+
         $results = [];
         foreach (scandir($datasetsRoot) ?: [] as $entry) {
             if ($entry === '.' || $entry === '..') {
@@ -161,6 +170,8 @@ class ModelController
                 'samples' => $samples,
             ];
         }
+
+        @file_put_contents($cacheFile, json_encode($results, JSON_UNESCAPED_UNICODE));
 
         return $results;
     }
