@@ -230,12 +230,19 @@ $verifiedSamples = $verifiedSamples ?? [];
                                 <?php if (!empty($ds['samples'])): ?>
                                     <div class="d-flex flex-wrap gap-2 mb-2">
                                         <?php foreach ($ds['samples'] as $sp): ?>
-                                            <img src="index.php?page=dataset_sample&path=<?= urlencode((string)$sp) ?>"
-                                                 alt="Mẫu dataset"
-                                                 class="qc-thumb"
-                                                 style="width: 52px; height: 52px;">
+                                            <form method="POST" action="index.php?page=dataset_inspect" class="m-0 d-inline-block text-center">
+                                                <?= \App\Services\SecurityHelper::csrfField() ?>
+                                                <input type="hidden" name="sample_path" value="<?= htmlspecialchars((string)$sp, ENT_QUOTES, 'UTF-8') ?>">
+                                                <button type="submit" class="btn p-0 border-0 bg-transparent" title="Bấm để quét thử AI ảnh này">
+                                                    <img src="index.php?page=dataset_sample&path=<?= urlencode((string)$sp) ?>"
+                                                         alt="Mẫu dataset"
+                                                         class="qc-thumb"
+                                                         style="width: 52px; height: 52px;">
+                                                </button>
+                                            </form>
                                         <?php endforeach; ?>
                                     </div>
+                                    <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-cursor me-1"></i>Bấm vào ảnh mẫu bất kỳ để quét thử AI ngay</div>
                                 <?php endif; ?>
 
                                 <div class="mt-2 pt-2 border-top small font-mono text-muted text-truncate" title="python service-python/train_surface_detector.py --data data/datasets/<?= htmlspecialchars((string)$ds['name'], ENT_QUOTES, 'UTF-8') ?>/data.yaml">

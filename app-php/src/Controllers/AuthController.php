@@ -66,6 +66,44 @@ class AuthController
         require __DIR__ . '/../../templates/auth/login.php';
     }
 
+    public function changePassword(): void
+    {
+        $sessionUser = self::requireAuth();
+        $message = null;
+        $error = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF).';
+            } else {
+                $current = (string)($_POST['current_password'] ?? '');
+                $newPw = (string)($_POST['new_password'] ?? '');
+                $confirm = (string)($_POST['confirm_password'] ?? '');
+
+                $db = Database::getConnection();
+                $stmt = $db->prepare('SELECT password_hash FROM users WHERE id = :id LIMIT 1');
+                $stmt->execute([':id' => (int)$sessionUser['id']]);
+                $row = $stmt->fetch();
+
+                if (!$row || !password_verify($current, (string)$row['password_hash'])) {
+                    $error = 'Mật khẩu hiện tại không chính xác.';
+                } elseif ($newPw !== $confirm) {
+                    $error = 'Xác nhận mật khẩu mới không khớp.';
+                } elseif (($pwErr = SecurityHelper::validatePasswordStrength($newPw)) !== null) {
+                    $error = $pwErr;
+                } else {
+                    $hash = password_hash($newPw, PASSWORD_BCRYPT);
+                    $db->prepare('UPDATE users SET password_hash = :h WHERE id = :id')
+                        ->execute([':h' => $hash, ':id' => (int)$sessionUser['id']]);
+                    SecurityHelper::logSecurityEvent('PASSWORD_CHANGED', 'self-service');
+                    $message = 'Đã cập nhật mật khẩu mới thành công.';
+                }
+            }
+        }
+
+        require __DIR__ . '/../../templates/auth/change_password.php';
+    }
+
     public function logout(): void
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {

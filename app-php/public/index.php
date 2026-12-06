@@ -55,6 +55,11 @@ try {
             $controller->logout();
             break;
 
+        case 'change_password':
+            $controller = new AuthController();
+            $controller->changePassword();
+            break;
+
         case 'dashboard':
             $controller = new InspectionController();
             $controller->dashboard();
@@ -130,9 +135,24 @@ try {
             $controller->serveDatasetSample();
             break;
 
+        case 'dataset_inspect':
+            $controller = new ModelController();
+            $controller->inspectDatasetSample();
+            break;
+
+        case 'storage':
+            $controller = new ModelController();
+            $controller->storageManager();
+            break;
+
         case 'users':
             $controller = new UserController();
             $controller->index();
+            break;
+
+        case 'security_logs':
+            $controller = new UserController();
+            $controller->securityLogs();
             break;
 
         case 'inspection_detail':

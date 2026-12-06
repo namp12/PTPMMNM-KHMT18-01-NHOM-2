@@ -58,6 +58,13 @@ $navManage = [
         'label' => 'Mô hình AI & Active Learning',
         'match' => ['models'],
     ],
+    [
+        'id' => 'storage',
+        'href' => 'index.php?page=storage',
+        'icon' => 'bi-hdd-stack-fill',
+        'label' => 'Lưu trữ & Trọng số',
+        'match' => ['storage'],
+    ],
 ];
 
 if ($isAdmin) {
@@ -67,6 +74,13 @@ if ($isAdmin) {
         'icon' => 'bi-people-fill',
         'label' => 'Nhân sự & Phân quyền',
         'match' => ['users'],
+    ];
+    $navManage[] = [
+        'id' => 'security_logs',
+        'href' => 'index.php?page=security_logs',
+        'icon' => 'bi-shield-check',
+        'label' => 'Nhật ký bảo mật',
+        'match' => ['security_logs'],
     ];
 }
 ?>
@@ -225,6 +239,11 @@ if ($isAdmin) {
                             <div class="text-muted font-mono" style="font-size: 0.72rem;">
                                 @<?= htmlspecialchars((string)($currentUser['username'] ?? ''), ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars((string)($currentUser['role'] ?? ''), ENT_QUOTES, 'UTF-8') ?>
                             </div>
+                        </li>
+                        <li>
+                            <a class="dropdown-item small py-2" href="index.php?page=change_password">
+                                <i class="bi bi-key me-2 text-muted"></i>Đổi mật khẩu
+                            </a>
                         </li>
                         <li>
                             <a class="dropdown-item small py-2" href="index.php?page=export_csv">

@@ -71,6 +71,10 @@ class BatchController
                 $res = $this->batchModel->evaluateBatchHold($batchNo, $maxPct);
                 $rate = number_format((float)($res['defect_rate_pct'] ?? 0), 2);
                 $message = "Đã kiểm tra lô {$batchNo}: tỷ lệ lỗi hiện tại {$rate}% (ngưỡng cho phép {$maxPct}%).";
+
+                if (($res['status'] ?? '') === 'HOLD' || (float)($res['defect_rate_pct'] ?? 0) > $maxPct) {
+                    $this->sendHoldWebhook($batchNo, (float)($res['defect_rate_pct'] ?? 0), $maxPct);
+                }
             }
         }
 
@@ -110,5 +114,31 @@ class BatchController
         $items = $productModel->getAll('', $batchNo, 100, 0);
 
         require __DIR__ . '/../../templates/batch/batch_print.php';
+    }
+
+    private function sendHoldWebhook(string $batchNo, float $ratePct, float $maxPct): void
+    {
+        $webhookUrl = trim((string)(getenv('HOLD_WEBHOOK_URL') ?: ''));
+        if ($webhookUrl === '' || !filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
+            return;
+        }
+        $payload = json_encode([
+            'event'           => 'BATCH_HOLD',
+            'batch_no'        => $batchNo,
+            'defect_rate_pct' => $ratePct,
+            'max_defect_pct'  => $maxPct,
+            'timestamp'       => date('c'),
+        ], JSON_UNESCAPED_UNICODE);
+
+        $ch = curl_init($webhookUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 2,
+        ]);
+        @curl_exec($ch);
+        curl_close($ch);
     }
 }

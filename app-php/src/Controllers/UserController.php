@@ -78,4 +78,39 @@ class UserController
         $users = $this->userModel->getAll();
         require __DIR__ . '/../../templates/users/staff_access.php';
     }
+
+    /**
+     * Xem nhật ký sự kiện bảo mật (chỉ Admin)
+     */
+    public function securityLogs(): void
+    {
+        $currentUser = AuthController::requireAuth();
+        if (($currentUser['role'] ?? '') !== 'admin') {
+            SecurityHelper::logSecurityEvent('RBAC_DENIED', 'security_logs');
+            http_response_code(403);
+            die('Chỉ Quản trị viên (admin) mới được xem nhật ký bảo mật.');
+        }
+
+        $eventFilter = trim((string)($_GET['event'] ?? ''));
+        $logFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qc_security_audit.log';
+        $logs = [];
+        if (is_file($logFile)) {
+            $lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+            foreach (array_reverse($lines) as $line) {
+                $item = json_decode($line, true);
+                if (!is_array($item)) {
+                    continue;
+                }
+                if ($eventFilter !== '' && ($item['event'] ?? '') !== $eventFilter) {
+                    continue;
+                }
+                $logs[] = $item;
+                if (count($logs) >= 200) {
+                    break;
+                }
+            }
+        }
+
+        require __DIR__ . '/../../templates/users/security_logs.php';
+    }
 }

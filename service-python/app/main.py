@@ -46,6 +46,13 @@ async def add_security_headers(request, call_next):
 
 detector = SurfaceDefectDetector()
 
+AI_STATS = {
+    "total_requests": 0,
+    "total_defects": 0,
+    "total_latency_ms": 0.0,
+    "class_counts": {},
+}
+
 PRODUCT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -103,6 +110,21 @@ def health_check():
         model_path=detector.model_path,
         defect_classes=detector.classes
     )
+
+
+@app.get("/v1/stats")
+def get_ai_stats():
+    """Thống kê hiệu năng suy luận AI theo thời gian thực."""
+    total_req = AI_STATS["total_requests"]
+    avg_ms = round(AI_STATS["total_latency_ms"] / total_req, 2) if total_req > 0 else 0.0
+    return {
+        "active_model": detector.model_path,
+        "model_loaded": detector.is_real_yolo,
+        "total_requests": total_req,
+        "total_defects": AI_STATS["total_defects"],
+        "avg_latency_ms": avg_ms,
+        "class_counts": AI_STATS["class_counts"],
+    }
 
 
 @app.get("/v1/classes")
@@ -330,4 +352,91 @@ def reload_model(model_path: str = Form(...)):
         "model_loaded": detector.is_real_yolo,
         "model_path": detector.model_path,
         "defect_classes": detector.classes,
+    }
+
+
+@app.post("/v1/analyze-severity", dependencies=[Depends(verify_api_key)])
+async def analyze_severity(
+    file: UploadFile = File(...),
+    confidence_threshold: Optional[float] = Form(default=None),
+    enhance_contrast: bool = Form(default=False),
+):
+    """Phân tích mức độ nghiêm trọng & tỷ lệ diện tích khuyết tật trên toàn bề mặt."""
+    raw = await file.read()
+    image = decode_image_bytes(raw)
+    if image is None:
+        return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "UNDECODABLE_IMAGE", "file", "Không đọc được ảnh.")
+
+    if enhance_contrast:
+        image = enhance_contrast_clahe(image)
+
+    h, w = image.shape[:2]
+    total_area = max(1, h * w)
+    defects, _ = detector.detect(image, conf_threshold=confidence_threshold)
+
+    defect_area = sum(max(0, (d.box.x2 - d.box.x1) * (d.box.y2 - d.box.y1)) for d in defects)
+    coverage_pct = round(min(100.0, (defect_area / total_area) * 100.0), 2)
+
+    if len(defects) == 0:
+        grade = "NONE"
+    elif coverage_pct >= 15.0 or len(defects) >= 4:
+        grade = "CRITICAL"
+    elif coverage_pct >= 5.0 or len(defects) >= 2:
+        grade = "HIGH"
+    elif coverage_pct >= 1.5:
+        grade = "MEDIUM"
+    else:
+        grade = "LOW"
+
+    return {
+        "success": True,
+        "image_size": {"width": w, "height": h},
+        "defect_count": len(defects),
+        "defect_coverage_pct": coverage_pct,
+        "severity_grade": grade,
+        "defects": [d.model_dump() for d in defects],
+    }
+
+
+@app.post("/v1/inspect-batch", dependencies=[Depends(verify_api_key)])
+async def inspect_batch(
+    files: list[UploadFile] = File(...),
+    confidence_threshold: Optional[float] = Form(default=None),
+    enhance_contrast: bool = Form(default=False),
+):
+    """Nhận diện hàng loạt nhiều ảnh trong 1 request duy nhất."""
+    if len(files) > 10:
+        return _error_response(status.HTTP_400_BAD_REQUEST, "TOO_MANY_FILES", "files", "Tối đa 10 ảnh mỗi lượt.")
+
+    results = []
+    ok_cnt = 0
+    def_cnt = 0
+    for f in files:
+        raw = await f.read()
+        img = decode_image_bytes(raw)
+        if img is None:
+            results.append({"filename": f.filename, "success": False, "error": "Ảnh không hợp lệ"})
+            continue
+        if enhance_contrast:
+            img = enhance_contrast_clahe(img)
+        defects, _ = detector.detect(img, conf_threshold=confidence_threshold)
+        st = "DEFECT" if defects else "OK"
+        if st == "OK":
+            ok_cnt += 1
+        else:
+            def_cnt += 1
+        results.append({
+            "filename": f.filename,
+            "success": True,
+            "status": st,
+            "defect_count": len(defects),
+            "max_confidence": round(max([d.confidence for d in defects], default=0.0), 4),
+        })
+
+    return {
+        "success": True,
+        "total": len(files),
+        "ok_count": ok_cnt,
+        "defect_count": def_cnt,
+        "results": results,
     }

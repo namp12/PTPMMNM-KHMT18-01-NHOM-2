@@ -201,6 +201,78 @@ class ModelController
     }
 
     /**
+     * Quét thử nhanh 1 ảnh mẫu từ Kho Dataset (1-Click Sample Inspect)
+     */
+    public function inspectDatasetSample(): void
+    {
+        $user = AuthController::requireAuth();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            header('Location: index.php?page=models');
+            exit;
+        }
+
+        $rel = ltrim(str_replace(['..', '\\'], ['', '/'], (string)($_POST['sample_path'] ?? '')), '/');
+        $datasetsRoot = realpath(__DIR__ . '/../../../data/datasets');
+        $abs = ($datasetsRoot && $rel !== '') ? realpath($datasetsRoot . '/' . $rel) : false;
+        if (!$abs || strpos($abs, $datasetsRoot) !== 0 || !is_file($abs)) {
+            header('Location: index.php?page=models');
+            exit;
+        }
+
+        $publicRoot = __DIR__ . '/../../public/';
+        $uploadsDir = $publicRoot . 'storage/uploads/';
+        $resultsDir = $publicRoot . 'storage/results/';
+        if (!is_dir($uploadsDir)) mkdir($uploadsDir, 0775, true);
+        if (!is_dir($resultsDir)) mkdir($resultsDir, 0775, true);
+
+        $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION)) ?: 'jpg';
+        $uniqueName = 'ds_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+        $targetUpload = $uploadsDir . $uniqueName;
+        copy($abs, $targetUpload);
+
+        $productCode = 'DS-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', pathinfo($abs, PATHINFO_FILENAME)), 0, 12)) . '-' . date('His');
+        $productModel = new \App\Models\ProductModel();
+        $historyModel = new \App\Models\HistoryModel();
+
+        $inspId = $productModel->create([
+            'product_code'   => $productCode,
+            'batch_no'       => null,
+            'original_image' => 'storage/uploads/' . $uniqueName,
+            'operator_id'    => (int)$user['id'],
+            'operator_note'  => 'Quét thử từ Dataset Hub: ' . basename($abs),
+        ]);
+        $historyModel->log($inspId, 'UPLOAD_IMAGE', null, 'PENDING', (int)$user['id'], 'Quét thử ảnh mẫu từ Dataset Hub');
+
+        $aiClient = new \App\Services\PythonAiClient();
+        $res = $aiClient->inspectImage($targetUpload, $productCode, 0.45, false);
+        if (!empty($res['success'])) {
+            $d = $res['data'] ?? [];
+            $relRes = null;
+            if (!empty($d['annotated_image_base64'])) {
+                $resName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.jpg';
+                file_put_contents($resultsDir . $resName, base64_decode($d['annotated_image_base64']));
+                $relRes = 'storage/results/' . $resName;
+            }
+            $aiStatus = $d['status'] ?? 'OK';
+            $productModel->updateAiResult(
+                $inspId,
+                $aiStatus,
+                $aiStatus,
+                (int)($d['defect_count'] ?? 0),
+                isset($d['max_confidence']) ? (float)$d['max_confidence'] : null,
+                !empty($d['defects']) ? json_encode($d['defects'], JSON_UNESCAPED_UNICODE) : null,
+                $relRes,
+                $d['model_version'] ?? 'yolov8',
+                isset($d['processing_time_ms']) ? (float)$d['processing_time_ms'] : null,
+                $d['defects'] ?? []
+            );
+        }
+
+        header('Location: index.php?page=inspection_detail&id=' . $inspId);
+        exit;
+    }
+
+    /**
      * Xuất tập mẫu đã kiểm duyệt QC ra JSON phục vụ tái huấn luyện YOLOv8 (Active Learning)
      */
     public function exportActiveLearningJson(): void
@@ -348,5 +420,73 @@ class ModelController
         readfile($tmpZip);
         @unlink($tmpZip);
         exit;
+    }
+
+    /**
+     * Quản lý dung lượng lưu trữ ảnh & trọng số AI
+     */
+    public function storageManager(): void
+    {
+        $user = AuthController::requireAuth();
+        if (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
+            SecurityHelper::logSecurityEvent('RBAC_DENIED', 'storage_manager');
+            http_response_code(403);
+            die('Chỉ Trưởng nhóm QC hoặc Quản trị viên mới được truy cập Quản lý Lưu trữ.');
+        }
+
+        $message = null;
+        $publicRoot = __DIR__ . '/../../public/';
+        $uploadsDir = $publicRoot . 'storage/uploads/';
+        $resultsDir = $publicRoot . 'storage/results/';
+        $modelsDir = __DIR__ . '/../../../service-python/models/';
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cleanup_orphans'])) {
+            if (SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+                $pdo = \App\Config\Database::getConnection();
+                $used = [];
+                foreach ($pdo->query('SELECT original_image, result_image FROM product_inspections')->fetchAll() as $row) {
+                    if (!empty($row['original_image'])) $used[basename((string)$row['original_image'])] = true;
+                    if (!empty($row['result_image'])) $used[basename((string)$row['result_image'])] = true;
+                }
+                $deleted = 0;
+                foreach ([$uploadsDir, $resultsDir] as $dir) {
+                    if (!is_dir($dir)) continue;
+                    foreach (scandir($dir) ?: [] as $f) {
+                        if ($f === '.' || $f === '..' || $f === '.gitkeep' || str_starts_with($f, 'sample_')) continue;
+                        if (!isset($used[$f]) && is_file($dir . $f)) {
+                            @unlink($dir . $f);
+                            $deleted++;
+                        }
+                    }
+                }
+                $message = "Đã dọn dẹp {$deleted} tệp ảnh mồ côi không còn trong CSDL.";
+            }
+        }
+
+        $measure = static function (string $dir, ?string $extFilter = null): array {
+            if (!is_dir($dir)) return [0, 0.0];
+            $count = 0; $bytes = 0;
+            foreach (scandir($dir) ?: [] as $f) {
+                if ($f === '.' || $f === '..' || $f === '.gitkeep') continue;
+                $p = $dir . $f;
+                if (!is_file($p)) continue;
+                if ($extFilter !== null && strtolower(pathinfo($p, PATHINFO_EXTENSION)) !== $extFilter) continue;
+                $count++;
+                $bytes += (int)filesize($p);
+            }
+            return [$count, round($bytes / (1024 * 1024), 2)];
+        };
+
+        [$uCnt, $uMb] = $measure($uploadsDir);
+        [$rCnt, $rMb] = $measure($resultsDir);
+        [$mCnt, $mMb] = $measure($modelsDir, 'pt');
+
+        $storageStats = [
+            'uploads_count' => $uCnt, 'uploads_mb' => $uMb,
+            'results_count' => $rCnt, 'results_mb' => $rMb,
+            'models_count'  => $mCnt, 'models_mb'  => $mMb,
+        ];
+
+        require __DIR__ . '/../../templates/models/storage_manager.php';
     }
 }
