@@ -27,6 +27,14 @@ class SecurityHelper
 
             session_start();
         }
+
+        // Tự động hết hạn phiên đăng nhập sau 30 phút không hoạt động
+        $idleLimit = 1800;
+        if (!empty($_SESSION['user']) && isset($_SESSION['last_activity']) && (time() - (int)$_SESSION['last_activity']) > $idleLimit) {
+            $_SESSION = [];
+            session_regenerate_id(true);
+        }
+        $_SESSION['last_activity'] = time();
     }
 
     /**
@@ -39,6 +47,7 @@ class SecurityHelper
         }
         header('X-Frame-Options: SAMEORIGIN');
         header('X-Content-Type-Options: nosniff');
+        header('X-Permitted-Cross-Domain-Policies: none');
         header('Referrer-Policy: strict-origin-when-cross-origin');
         header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
         header(

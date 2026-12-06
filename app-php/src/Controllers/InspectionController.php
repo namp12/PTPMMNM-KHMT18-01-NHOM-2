@@ -183,6 +183,55 @@ class InspectionController
     }
 
     /**
+     * API nhận diện realtime nhẹ (không ghi CSDL) để vẽ khung lỗi trực tiếp lên video
+     */
+    public function apiCameraLive(): void
+    {
+        AuthController::requireAuth();
+        header('Content-Type: application/json; charset=UTF-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Phiên không hợp lệ (CSRF).']);
+            exit;
+        }
+
+        if (empty($_FILES['surface_image']['tmp_name']) || !is_uploaded_file($_FILES['surface_image']['tmp_name'])) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Thiếu khung hình camera.']);
+            exit;
+        }
+
+        $conf = max(0.05, min(0.99, (float)($_POST['confidence_threshold'] ?? 0.45)));
+        $clahe = isset($_POST['enhance_contrast']) && $_POST['enhance_contrast'] === '1';
+
+        $tmpImg = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'live_cam_' . bin2hex(random_bytes(4)) . '.jpg';
+        if (!move_uploaded_file($_FILES['surface_image']['tmp_name'], $tmpImg)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Không thể đọc khung hình tạm.']);
+            exit;
+        }
+
+        $aiResult = $this->aiClient->inspectImage($tmpImg, 'LIVE-PREVIEW', $conf, $clahe);
+        @unlink($tmpImg);
+
+        if (!$aiResult['success']) {
+            echo json_encode(['success' => false, 'error' => $aiResult['error'] ?? 'AI offline']);
+            exit;
+        }
+
+        $data = $aiResult['data'] ?? [];
+        echo json_encode([
+            'success'            => true,
+            'status'             => $data['status'] ?? 'OK',
+            'defect_count'       => (int)($data['defect_count'] ?? 0),
+            'processing_time_ms' => $data['processing_time_ms'] ?? null,
+            'defects'            => $data['defects'] ?? [],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
      * Danh sách kiểm định kèm bộ lọc
      */
     public function index(): void
@@ -665,6 +714,45 @@ class InspectionController
                         ($newFpState ? 'Đánh dấu' : 'Bỏ đánh dấu') . " vùng lỗi #{$defectId} là dương tính giả"
                     );
                     $message = "Đã cập nhật trạng thái dương tính giả cho vùng lỗi #{$defectId}.";
+                }
+            } elseif (isset($_POST['manual_defect_code'])) {
+                $defectCode = trim((string)$_POST['manual_defect_code']);
+                $x1 = max(0, (int)($_POST['bbox_x1'] ?? 0));
+                $y1 = max(0, (int)($_POST['bbox_y1'] ?? 0));
+                $x2 = max(0, (int)($_POST['bbox_x2'] ?? 0));
+                $y2 = max(0, (int)($_POST['bbox_y2'] ?? 0));
+                $area = max(0, ($x2 - $x1) * ($y2 - $y1));
+
+                if ($defectCode === '' || $area <= 0) {
+                    $overrideError = 'Vui lòng khoanh vùng hợp lệ trên ảnh và chọn loại khuyết tật.';
+                } else {
+                    $pdo = \App\Config\Database::getConnection();
+                    $stmt = $pdo->prepare(
+                        'INSERT INTO inspection_defects (inspection_id, defect_code, confidence, bbox_x1, bbox_y1, bbox_x2, bbox_y2, area_px, is_false_positive)
+                         VALUES (:insp_id, :code, 1.0, :x1, :y1, :x2, :y2, :area, 0)'
+                    );
+                    $stmt->execute([
+                        ':insp_id' => $id,
+                        ':code'    => $defectCode,
+                        ':x1'      => $x1,
+                        ':y1'      => $y1,
+                        ':x2'      => $x2,
+                        ':y2'      => $y2,
+                        ':area'    => $area,
+                    ]);
+                    $pdo->prepare("UPDATE product_inspections SET defect_count = defect_count + 1, final_status = 'DEFECT' WHERE id = :id")
+                        ->execute([':id' => $id]);
+
+                    $this->historyModel->log(
+                        $id,
+                        'MANUAL_BBOX',
+                        $inspection['final_status'],
+                        'DEFECT',
+                        (int)$user['id'],
+                        "Khoanh vùng thủ công lỗi {$defectCode} [{$x1}, {$y1}, {$x2}, {$y2}]"
+                    );
+                    $message = "Đã thêm vùng lỗi thủ công ({$defectCode}) vào hồ sơ #{$id}.";
+                    $inspection = $this->productModel->getById($id);
                 }
             } elseif (isset($_POST['override_status'])) {
                 $newStatus = $_POST['override_status'];

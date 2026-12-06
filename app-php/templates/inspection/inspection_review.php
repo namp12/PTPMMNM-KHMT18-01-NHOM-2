@@ -436,6 +436,97 @@ $hasResultImg = !empty($inspection['result_image']);
                 </form>
             </div>
         </div>
+
+        <!-- Manual Bounding Box Annotator -->
+        <div class="qc-card mt-4"
+             x-data="{
+                openAnnotator: false,
+                drawing: false,
+                startX: 0, startY: 0,
+                box: { x1: 0, y1: 0, x2: 0, y2: 0 },
+                disp: { x: 0, y: 0, w: 0, h: 0 },
+                onDown(e) {
+                    const r = this.$refs.imgEl.getBoundingClientRect();
+                    this.drawing = true;
+                    this.startX = e.clientX - r.left;
+                    this.startY = e.clientY - r.top;
+                    this.disp = { x: this.startX, y: this.startY, w: 0, h: 0 };
+                },
+                onMove(e) {
+                    if (!this.drawing) return;
+                    const r = this.$refs.imgEl.getBoundingClientRect();
+                    const cx = Math.max(0, Math.min(r.width, e.clientX - r.left));
+                    const cy = Math.max(0, Math.min(r.height, e.clientY - r.top));
+                    this.disp = {
+                        x: Math.min(this.startX, cx),
+                        y: Math.min(this.startY, cy),
+                        w: Math.abs(cx - this.startX),
+                        h: Math.abs(cy - this.startY)
+                    };
+                },
+                onUp() {
+                    if (!this.drawing) return;
+                    this.drawing = false;
+                    const img = this.$refs.imgEl;
+                    const sx = (img.naturalWidth || img.clientWidth) / Math.max(1, img.clientWidth);
+                    const sy = (img.naturalHeight || img.clientHeight) / Math.max(1, img.clientHeight);
+                    this.box = {
+                        x1: Math.round(this.disp.x * sx),
+                        y1: Math.round(this.disp.y * sy),
+                        x2: Math.round((this.disp.x + this.disp.w) * sx),
+                        y2: Math.round((this.disp.y + this.disp.h) * sy)
+                    };
+                }
+             }">
+            <div class="qc-card-header">
+                <h2 class="qc-card-title">
+                    <i class="bi bi-bounding-box text-primary"></i>
+                    <span>Khoanh vùng lỗi thủ công</span>
+                </h2>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @click="openAnnotator = !openAnnotator" x-text="openAnnotator ? 'Thu gọn' : 'Mở công cụ'"></button>
+            </div>
+            <div class="qc-card-body" x-show="openAnnotator" x-cloak>
+                <p class="small text-muted mb-2">Kéo chuột trực tiếp trên ảnh gốc để vẽ khung vùng lỗi mà AI bỏ sót:</p>
+                <div class="position-relative d-inline-block w-100 mb-3 user-select-none"
+                     style="cursor: crosshair; background: #090d16; border-radius: 8px; overflow: hidden;"
+                     @mousedown.prevent="onDown($event)"
+                     @mousemove.window="onMove($event)"
+                     @mouseup.window="onUp()">
+                    <img x-ref="imgEl"
+                         src="<?= htmlspecialchars((string)$inspection['original_image'], ENT_QUOTES, 'UTF-8') ?>"
+                         alt="Ảnh gốc để khoanh vùng"
+                         class="w-100 d-block"
+                         draggable="false">
+                    <div x-show="disp.w > 2 && disp.h > 2"
+                         class="position-absolute border border-2 border-warning"
+                         style="background: rgba(245, 158, 11, 0.22); pointer-events: none;"
+                         :style="`left:${disp.x}px; top:${disp.y}px; width:${disp.w}px; height:${disp.h}px;`"></div>
+                </div>
+
+                <form method="POST" action="index.php?page=inspection_detail&id=<?= (int)$inspection['id'] ?>">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <input type="hidden" name="bbox_x1" :value="box.x1">
+                    <input type="hidden" name="bbox_y1" :value="box.y1">
+                    <input type="hidden" name="bbox_x2" :value="box.x2">
+                    <input type="hidden" name="bbox_y2" :value="box.y2">
+
+                    <div class="mb-2">
+                        <label class="form-label small" for="manual_defect_code">Loại khuyết tật</label>
+                        <select id="manual_defect_code" name="manual_defect_code" class="form-select form-select-sm font-mono" required>
+                            <?php foreach (['crazing','inclusion','patches','pitted_surface','rolled-in_scale','scratches','crease','crescent_gap','oil_spot','punching_hole','rolled_pit','silk_spot','waist_folding','water_spot','welding_line'] as $dc): ?>
+                                <option value="<?= $dc ?>"><?= $dc ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="small font-mono text-muted mb-3">
+                        BBox: [<span x-text="box.x1"></span>, <span x-text="box.y1"></span>, <span x-text="box.x2"></span>, <span x-text="box.y2"></span>]
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm w-100" :disabled="box.x2 <= box.x1 || box.y2 <= box.y1">
+                        <i class="bi bi-plus-square me-1"></i> Lưu vùng lỗi thủ công
+                    </button>
+                </form>
+            </div>
+        </div>
     </div>
 </div>
 

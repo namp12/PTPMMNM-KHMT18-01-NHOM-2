@@ -181,6 +181,19 @@ if ($isAdmin) {
             </div>
 
             <div class="qc-topbar-right">
+                <!-- Quick Search -->
+                <form method="GET" action="index.php" class="d-none d-md-flex align-items-center m-0">
+                    <input type="hidden" name="page" value="inspection">
+                    <div class="input-group input-group-sm" style="width: 210px;">
+                        <span class="input-group-text bg-transparent border-end-0"><i class="bi bi-search text-muted"></i></span>
+                        <input type="search"
+                               name="keyword"
+                               class="form-control border-start-0 font-mono"
+                               placeholder="Tìm mã SP / lô..."
+                               aria-label="Tìm nhanh mã sản phẩm hoặc mã lô">
+                    </div>
+                </form>
+
                 <!-- Live AI Service Health Pill -->
                 <span class="ai-health-pill"
                       :class="{ 'is-online': aiStatus === 'online', 'is-offline': aiStatus === 'offline' }"

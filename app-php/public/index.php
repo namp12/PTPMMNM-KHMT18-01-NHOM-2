@@ -95,6 +95,11 @@ try {
             $controller->apiCameraScan();
             break;
 
+        case 'api_camera_live':
+            $controller = new InspectionController();
+            $controller->apiCameraLive();
+            break;
+
         case 'batches':
             $controller = new BatchController();
             $controller->index();

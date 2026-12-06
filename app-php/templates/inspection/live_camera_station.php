@@ -12,6 +12,12 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
         autoScan: false,
         autoIntervalSec: 3,
         autoTimer: null,
+        liveDetect: false,
+        liveBusy: false,
+        liveTimer: null,
+        liveStatus: '',
+        liveDefects: 0,
+        liveMs: null,
         soundEnabled: true,
         devices: [],
         selectedDeviceId: '',
@@ -88,8 +94,79 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
             }
         },
 
+        toggleLiveDetect() {
+            this.liveDetect = !this.liveDetect;
+            if (this.liveTimer) {
+                clearInterval(this.liveTimer);
+                this.liveTimer = null;
+            }
+            if (this.liveDetect && this.cameraActive) {
+                this.liveTimer = setInterval(() => this.runLiveFrame(), 650);
+            } else {
+                const ov = this.$refs.overlay;
+                if (ov) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
+                this.liveStatus = '';
+            }
+        },
+
+        async runLiveFrame() {
+            if (!this.cameraActive || !this.liveDetect || this.liveBusy) return;
+            this.liveBusy = true;
+            try {
+                const video = this.$refs.video;
+                const canvas = this.$refs.canvas;
+                const overlay = this.$refs.overlay;
+                const w = video.videoWidth || 640;
+                const h = video.videoHeight || 480;
+                canvas.width = w;
+                canvas.height = h;
+                if (overlay.width !== w || overlay.height !== h) {
+                    overlay.width = w;
+                    overlay.height = h;
+                }
+                canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+                const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.78));
+                if (!blob) return;
+
+                const fd = new FormData();
+                fd.append('csrf_token', '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>');
+                fd.append('confidence_threshold', this.threshold);
+                if (this.enhanceContrast) fd.append('enhance_contrast', '1');
+                fd.append('surface_image', blob, 'live.jpg');
+
+                const res = await fetch('index.php?page=api_camera_live', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!data.success) return;
+
+                this.liveStatus = data.status;
+                this.liveDefects = data.defect_count;
+                this.liveMs = data.processing_time_ms;
+
+                const octx = overlay.getContext('2d');
+                octx.clearRect(0, 0, w, h);
+                octx.lineWidth = 3;
+                octx.font = 'bold 14px "Fira Code", monospace';
+                for (const d of (data.defects || [])) {
+                    const b = d.box || {};
+                    const x1 = b.x1 || 0, y1 = b.y1 || 0, x2 = b.x2 || 0, y2 = b.y2 || 0;
+                    octx.strokeStyle = '#ef4444';
+                    octx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+                    const label = `${d.defect_type || 'defect'} ${Math.round((d.confidence || 0) * 100)}%`;
+                    const tw = octx.measureText(label).width + 10;
+                    octx.fillStyle = '#ef4444';
+                    octx.fillRect(x1, Math.max(0, y1 - 22), tw, 22);
+                    octx.fillStyle = '#ffffff';
+                    octx.fillText(label, x1 + 5, Math.max(15, y1 - 6));
+                }
+            } catch (e) {} finally {
+                this.liveBusy = false;
+            }
+        },
+
         stopCamera() {
             this.autoScan = false;
+            this.liveDetect = false;
+            if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
             this.syncAutoTimer();
             if (this.stream) {
                 this.stream.getTracks().forEach(t => t.stop());
@@ -214,7 +291,12 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                 <div class="qc-card-body">
                     <div class="camera-viewport mb-3">
                         <video x-ref="video" autoplay playsinline muted x-show="cameraActive"></video>
+                        <canvas x-ref="overlay" x-show="cameraActive" x-cloak class="position-absolute top-0 start-0 w-100 h-100" style="object-fit: cover; pointer-events: none;"></canvas>
                         <canvas x-ref="canvas" class="d-none"></canvas>
+                        <div x-show="cameraActive && liveDetect" x-cloak class="position-absolute top-0 start-0 m-2 px-2 py-1 rounded font-mono small" style="background: rgba(9,13,22,0.78); color: #fff;">
+                            <span x-text="liveStatus || 'LIVE'"></span> · <span x-text="liveDefects"></span> lỗi
+                            <span x-show="liveMs !== null"> · <span x-text="liveMs + 'ms'"></span></span>
+                        </div>
                         <div x-show="cameraActive" x-cloak class="camera-reticle">
                             <span class="camera-corner tl"></span>
                             <span class="camera-corner tr"></span>
@@ -261,6 +343,14 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                                 <label class="form-check-label small fw-semibold" for="camClahe">CLAHE</label>
                             </div>
                             <div class="d-inline-flex align-items-center gap-2">
+                                <button type="button"
+                                        class="btn btn-sm"
+                                        :class="liveDetect ? 'btn-danger fw-semibold' : 'btn-outline-danger'"
+                                        :disabled="!cameraActive"
+                                        @click="toggleLiveDetect()">
+                                    <i class="bi bi-bounding-box-circles"></i>
+                                    <span x-text="liveDetect ? 'Tắt Live BBox' : 'Live BBox'"></span>
+                                </button>
                                 <button type="button"
                                         class="btn btn-sm"
                                         :class="autoScan ? 'btn-warning fw-semibold' : 'btn-outline-secondary'"
