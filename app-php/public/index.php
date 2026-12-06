@@ -120,6 +120,11 @@ try {
             $controller->exportActiveLearningYolo();
             break;
 
+        case 'dataset_sample':
+            $controller = new ModelController();
+            $controller->serveDatasetSample();
+            break;
+
         case 'users':
             $controller = new UserController();
             $controller->index();

@@ -79,8 +79,115 @@ class ModelController
 
         $models = $this->registryModel->getAll();
         $verifiedSamples = $this->registryModel->getVerifiedActiveLearningSamples(100);
+        $localDatasets = $this->scanLocalDatasets();
 
         require __DIR__ . '/../../templates/models/model_registry.php';
+    }
+
+    /**
+     * Quét các bộ dataset chuẩn YOLO trong thư mục data/datasets/
+     */
+    private function scanLocalDatasets(): array
+    {
+        $datasetsRoot = realpath(__DIR__ . '/../../../data/datasets');
+        if (!$datasetsRoot || !is_dir($datasetsRoot)) {
+            return [];
+        }
+
+        $results = [];
+        foreach (scandir($datasetsRoot) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $dir = $datasetsRoot . DIRECTORY_SEPARATOR . $entry;
+            if (!is_dir($dir)) {
+                continue;
+            }
+
+            $yamlPath = is_file($dir . '/data.yaml') ? $dir . '/data.yaml' : (is_file($dir . '/data/data.yaml') ? $dir . '/data/data.yaml' : null);
+            $classes = [];
+            if ($yamlPath) {
+                $yamlText = (string)file_get_contents($yamlPath);
+                if (preg_match_all('/^\s*\d+\s*:\s*(.+)$/m', $yamlText, $m)) {
+                    $classes = array_map('trim', $m[1]);
+                }
+            }
+
+            $imgBase = is_dir($dir . '/images') ? $dir . '/images' : (is_dir($dir . '/data/images') ? $dir . '/data/images' : null);
+            $counts = ['train' => 0, 'val' => 0, 'test' => 0, 'total' => 0];
+            $samples = [];
+
+            if ($imgBase) {
+                $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($imgBase, \FilesystemIterator::SKIP_DOTS));
+                foreach ($it as $file) {
+                    if (!$file->isFile()) {
+                        continue;
+                    }
+                    $ext = strtolower($file->getExtension());
+                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'bmp'], true)) {
+                        continue;
+                    }
+                    $counts['total']++;
+                    $sub = str_replace('\\', '/', $file->getPathname());
+                    if (strpos($sub, '/train/') !== false) {
+                        $counts['train']++;
+                    } elseif (strpos($sub, '/val/') !== false) {
+                        $counts['val']++;
+                    } elseif (strpos($sub, '/test/') !== false) {
+                        $counts['test']++;
+                    }
+                    if (count($samples) < 6) {
+                        $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($datasetsRoot))), '/');
+                        $samples[] = $rel;
+                    }
+                }
+            }
+
+            $results[] = [
+                'name'    => $entry,
+                'has_yaml' => $yamlPath !== null,
+                'classes' => $classes,
+                'counts'  => $counts,
+                'samples' => $samples,
+            ];
+        }
+
+        return $results;
+    }
+
+    /**
+     * Phục vụ ảnh mẫu an toàn từ data/datasets/ để xem trước trên giao diện
+     */
+    public function serveDatasetSample(): void
+    {
+        AuthController::requireAuth();
+        $rel = ltrim(str_replace(['..', '\\'], ['', '/'], (string)($_GET['path'] ?? '')), '/');
+        $datasetsRoot = realpath(__DIR__ . '/../../../data/datasets');
+        if (!$datasetsRoot || $rel === '') {
+            http_response_code(404);
+            exit;
+        }
+        $abs = realpath($datasetsRoot . '/' . $rel);
+        if (!$abs || strpos($abs, $datasetsRoot) !== 0 || !is_file($abs)) {
+            http_response_code(404);
+            exit;
+        }
+        $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'bmp' => 'image/bmp',
+            default => null,
+        };
+        if (!$mime) {
+            http_response_code(403);
+            exit;
+        }
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($abs));
+        header('Cache-Control: private, max-age=3600');
+        readfile($abs);
+        exit;
     }
 
     /**

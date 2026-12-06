@@ -179,6 +179,66 @@ $verifiedSamples = $verifiedSamples ?? [];
         <?php endif; ?>
     </div>
 
+    <!-- Local Dataset Hub -->
+    <div class="qc-card mb-4">
+        <div class="qc-card-header">
+            <h2 class="qc-card-title">
+                <i class="bi bi-folder2-open text-primary"></i>
+                <span>Kho Dataset Huấn Luyện Cục Bộ (<code>data/datasets/</code>)</span>
+            </h2>
+            <span class="status-pill status-accent font-mono"><?= count($localDatasets ?? []) ?> bộ dữ liệu</span>
+        </div>
+        <div class="qc-card-body">
+            <?php if (empty($localDatasets)): ?>
+                <div class="text-muted small">Chưa phát hiện bộ dataset nào trong <code>data/datasets/</code>.</div>
+            <?php else: ?>
+                <div class="row g-3">
+                    <?php foreach ($localDatasets as $ds): ?>
+                        <div class="col-lg-6">
+                            <div class="p-3 rounded-3 border h-100" style="background: var(--qc-surface-subtle); border-color: var(--qc-border) !important;">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <h3 class="h6 fw-bold font-mono mb-1"><?= htmlspecialchars((string)$ds['name'], ENT_QUOTES, 'UTF-8') ?></h3>
+                                        <div class="small text-muted font-mono">
+                                            Tổng: <strong><?= number_format((int)$ds['counts']['total']) ?></strong> ảnh
+                                            (Train <?= (int)$ds['counts']['train'] ?> · Val <?= (int)$ds['counts']['val'] ?> · Test <?= (int)$ds['counts']['test'] ?>)
+                                        </div>
+                                    </div>
+                                    <span class="status-pill <?= !empty($ds['has_yaml']) ? 'status-ok' : 'status-pending' ?> font-mono">
+                                        <?= !empty($ds['has_yaml']) ? 'YOLO Ready' : 'Thiếu data.yaml' ?>
+                                    </span>
+                                </div>
+
+                                <?php if (!empty($ds['classes'])): ?>
+                                    <div class="d-flex flex-wrap gap-1 mb-3">
+                                        <?php foreach ($ds['classes'] as $cls): ?>
+                                            <span class="status-pill status-neutral font-mono" style="font-size: 0.7rem;"><?= htmlspecialchars((string)$cls, ENT_QUOTES, 'UTF-8') ?></span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+
+                                <?php if (!empty($ds['samples'])): ?>
+                                    <div class="d-flex flex-wrap gap-2 mb-2">
+                                        <?php foreach ($ds['samples'] as $sp): ?>
+                                            <img src="index.php?page=dataset_sample&path=<?= urlencode((string)$sp) ?>"
+                                                 alt="Mẫu dataset"
+                                                 class="qc-thumb"
+                                                 style="width: 52px; height: 52px;">
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+
+                                <div class="mt-2 pt-2 border-top small font-mono text-muted text-truncate" title="python service-python/train_surface_detector.py --data data/datasets/<?= htmlspecialchars((string)$ds['name'], ENT_QUOTES, 'UTF-8') ?>/data.yaml">
+                                    <code>train_surface_detector.py --data data/datasets/<?= htmlspecialchars((string)$ds['name'], ENT_QUOTES, 'UTF-8') ?>/data.yaml</code>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+
     <!-- Verified Active Learning Dataset -->
     <div class="qc-card overflow-hidden">
         <div class="qc-card-header">
