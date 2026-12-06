@@ -90,6 +90,7 @@ class ModelController
         $models = $this->registryModel->getAll();
         $verifiedSamples = $this->registryModel->getVerifiedActiveLearningSamples(100);
         $localDatasets = $this->scanLocalDatasets();
+        $autoTriggered = $this->maybeAutoTriggerRetrain();
 
         require __DIR__ . '/../../templates/models/model_registry.php';
     }
@@ -137,29 +138,33 @@ class ModelController
             $samples = [];
 
             if ($imgBase) {
-                $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($imgBase, \FilesystemIterator::SKIP_DOTS));
-                foreach ($it as $file) {
-                    if (!$file->isFile()) {
-                        continue;
+                $allowedExt = ['jpg' => true, 'jpeg' => true, 'png' => true, 'bmp' => true];
+                $scanSplit = static function (string $dirPath, string $splitName) use (&$counts, &$samples, $datasetsRoot, $allowedExt, &$scanSplit): void {
+                    $entries = @scandir($dirPath);
+                    if (!$entries) {
+                        return;
                     }
-                    $ext = strtolower($file->getExtension());
-                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'bmp'], true)) {
-                        continue;
+                    foreach ($entries as $item) {
+                        if ($item === '.' || $item === '..') {
+                            continue;
+                        }
+                        $full = $dirPath . DIRECTORY_SEPARATOR . $item;
+                        $ext = strtolower(pathinfo($item, PATHINFO_EXTENSION));
+                        if (isset($allowedExt[$ext])) {
+                            $counts['total']++;
+                            if (isset($counts[$splitName])) {
+                                $counts[$splitName]++;
+                            }
+                            if (count($samples) < 6) {
+                                $samples[] = ltrim(str_replace('\\', '/', substr($full, strlen($datasetsRoot))), '/');
+                            }
+                        } elseif ($ext === '' && is_dir($full)) {
+                            $nextSplit = in_array($item, ['train', 'val', 'test'], true) ? $item : $splitName;
+                            $scanSplit($full, $nextSplit);
+                        }
                     }
-                    $counts['total']++;
-                    $sub = str_replace('\\', '/', $file->getPathname());
-                    if (strpos($sub, '/train/') !== false) {
-                        $counts['train']++;
-                    } elseif (strpos($sub, '/val/') !== false) {
-                        $counts['val']++;
-                    } elseif (strpos($sub, '/test/') !== false) {
-                        $counts['test']++;
-                    }
-                    if (count($samples) < 6) {
-                        $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($datasetsRoot))), '/');
-                        $samples[] = $rel;
-                    }
-                }
+                };
+                $scanSplit($imgBase, 'other');
             }
 
             $results[] = [
@@ -499,5 +504,218 @@ class ModelController
         ];
 
         require __DIR__ . '/../../templates/models/storage_manager.php';
+    }
+
+    /**
+     * Đóng gói dữ liệu Active Learning đã xác nhận thành YOLO .zip và gửi sang Python AI tự học nền.
+     */
+    public function triggerAutoRetrain(): void
+    {
+        AuthController::requireRole(['admin', 'qc_lead']);
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => 'Method Not Allowed']);
+            return;
+        }
+        AuthController::verifyCsrfToken();
+
+        $epochs = max(1, min(50, (int)($_POST['epochs'] ?? 5)));
+        $autoReload = ($_POST['auto_reload'] ?? '1') === '1';
+
+        $samples = $this->registryModel->getVerifiedActiveLearningSamples(500);
+        if (empty($samples)) {
+            echo json_encode(['success' => false, 'error' => 'Chưa có mẫu Active Learning nào được xác nhận để huấn luyện.']);
+            return;
+        }
+
+        if (!class_exists('ZipArchive')) {
+            echo json_encode(['success' => false, 'error' => 'PHP ZipArchive extension chưa được bật.']);
+            return;
+        }
+
+        $zipPath = tempnam(sys_get_temp_dir(), 'al_retrain_') . '.zip';
+        $zip = new \ZipArchive();
+        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            echo json_encode(['success' => false, 'error' => 'Không thể tạo tệp nén dataset.']);
+            return;
+        }
+
+        $classMap = [
+            'crazing' => 0, 'inclusion' => 1, 'patches' => 2, 'pitted_surface' => 3,
+            'rolled_in_scale' => 4, 'scratches' => 5, 'crease' => 6, 'crescent_gap' => 7,
+            'inclusion_gc10' => 8, 'oil_spot' => 9, 'punching' => 10, 'rolled_pit' => 11,
+            'silk_spot' => 12, 'waist_folding' => 13, 'water_spot' => 14,
+            'welding_line' => 14, 'defect' => 5,
+        ];
+
+        $yamlLines = [
+            "path: .",
+            "train: images/train",
+            "val: images/val",
+            "names:",
+            "  0: crazing", "  1: inclusion", "  2: patches", "  3: pitted_surface",
+            "  4: rolled_in_scale", "  5: scratches", "  6: crease", "  7: crescent_gap",
+            "  8: inclusion_gc10", "  9: oil_spot", "  10: punching", "  11: rolled_pit",
+            "  12: silk_spot", "  13: waist_folding", "  14: water_spot",
+        ];
+        $zip->addFromString('data.yaml', implode("\n", $yamlLines) . "\n");
+
+        $added = 0;
+        $uploadsRoot = realpath(__DIR__ . '/../../public');
+        $classCounters = [];
+        foreach ($samples as $row) {
+            $relImg = ltrim((string)($row['image_path'] ?? ''), '/');
+            $absImg = $uploadsRoot ? realpath($uploadsRoot . DIRECTORY_SEPARATOR . $relImg) : false;
+            if (!$absImg || !is_file($absImg)) {
+                continue;
+            }
+            $defects = json_decode((string)($row['defects_json'] ?? '[]'), true);
+            $primaryCls = (is_array($defects) && !empty($defects[0]['class_name']))
+                ? strtolower((string)$defects[0]['class_name'])
+                : 'ok';
+            $classCounters[$primaryCls] = ($classCounters[$primaryCls] ?? 0) + 1;
+            $split = ($classCounters[$primaryCls] % 5 === 0) ? 'val' : 'train';
+
+            $baseName = 'al_' . (int)$row['id'] . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', basename($absImg));
+            $zip->addFile($absImg, "images/{$split}/{$baseName}");
+
+            $labelLines = [];
+            if (is_array($defects)) {
+                $imgInfo = @getimagesize($absImg);
+                $w = $imgInfo[0] ?? 640;
+                $h = $imgInfo[1] ?? 640;
+                foreach ($defects as $d) {
+                    $clsName = strtolower((string)($d['class_name'] ?? 'defect'));
+                    $clsId = $classMap[$clsName] ?? 5;
+                    $bbox = $d['bbox'] ?? null;
+                    if (is_array($bbox) && count($bbox) === 4 && $w > 0 && $h > 0) {
+                        $cx = (($bbox[0] + $bbox[2]) / 2.0) / $w;
+                        $cy = (($bbox[1] + $bbox[3]) / 2.0) / $h;
+                        $bw = abs($bbox[2] - $bbox[0]) / $w;
+                        $bh = abs($bbox[3] - $bbox[1]) / $h;
+                        $labelLines[] = sprintf('%d %.6f %.6f %.6f %.6f', $clsId, $cx, $cy, $bw, $bh);
+                    }
+                }
+            }
+            $txtName = pathinfo($baseName, PATHINFO_FILENAME) . '.txt';
+            $zip->addFromString("labels/{$split}/{$txtName}", implode("\n", $labelLines));
+            $added++;
+        }
+        $zip->close();
+
+        if ($added === 0) {
+            @unlink($zipPath);
+            echo json_encode(['success' => false, 'error' => 'Không tìm thấy tệp ảnh hợp lệ trong các mẫu đã xác nhận.']);
+            return;
+        }
+
+        $res = $this->aiClient->startRetrain($zipPath, $epochs, $autoReload);
+        @unlink($zipPath);
+        echo json_encode($res);
+    }
+
+    /**
+     * API JSON trả về trạng thái tiến trình tự học (Auto-Retrain) từ Python AI.
+     * Tự động đăng ký phiên bản mới vào model_registry khi huấn luyện hoàn tất.
+     */
+    public function retrainStatus(): void
+    {
+        AuthController::requireAuth();
+        header('Content-Type: application/json; charset=utf-8');
+        $res = $this->aiClient->getRetrainStatus();
+
+        $state = $res['state'] ?? [];
+        if (($state['status'] ?? '') === 'completed' && !empty($state['new_model_path'])) {
+            $newPath = (string)$state['new_model_path'];
+            $markerFile = sys_get_temp_dir() . '/qc_registered_al_models.json';
+            $registered = is_file($markerFile) ? (json_decode((string)file_get_contents($markerFile), true) ?: []) : [];
+            if (!in_array($newPath, $registered, true)) {
+                $map50 = $state['metrics']['metrics/mAP50(B)'] ?? null;
+                try {
+                    $this->registryModel->create([
+                        'model_version'          => 'al-' . date('Ymd-His'),
+                        'architecture'           => 'YOLOv8n (Active Learning)',
+                        'dataset_name'           => 'active-learning-' . (int)($state['sample_count'] ?? 0),
+                        'map50'                  => is_numeric($map50) ? round((float)$map50, 4) : null,
+                        'default_conf_threshold' => 0.45,
+                        'weights_path'           => basename($newPath),
+                        'is_active'              => 1,
+                        'notes'                  => 'Tự động huấn luyện & đăng ký từ Active Learning.',
+                    ]);
+                    $registered[] = $newPath;
+                    @file_put_contents($markerFile, json_encode($registered));
+                    $res['auto_registered'] = true;
+                } catch (\Throwable $e) {
+                    // Ignore duplicate/DB errors during polling
+                }
+            }
+        }
+
+        echo json_encode($res);
+    }
+
+    /**
+     * Tự động kích hoạt huấn luyện nền nếu số mẫu Active Learning mới đạt ngưỡng (>= 20 mẫu).
+     */
+    public function maybeAutoTriggerRetrain(int $threshold = 20): bool
+    {
+        $cfgFile = sys_get_temp_dir() . '/qc_auto_retrain_cfg.json';
+        $cfg = is_file($cfgFile) ? (json_decode((string)file_get_contents($cfgFile), true) ?: []) : [];
+        $lastCount = (int)($cfg['last_count'] ?? 0);
+
+        $samples = $this->registryModel->getVerifiedActiveLearningSamples(500);
+        $currentCount = count($samples);
+        if (($currentCount - $lastCount) < $threshold) {
+            return false;
+        }
+
+        $status = $this->aiClient->getRetrainStatus();
+        $st = $status['state']['status'] ?? 'offline';
+        if (!in_array($st, ['idle', 'completed'], true)) {
+            return false;
+        }
+
+        if (!class_exists('ZipArchive')) {
+            return false;
+        }
+
+        $zipPath = tempnam(sys_get_temp_dir(), 'al_auto_') . '.zip';
+        $zip = new \ZipArchive();
+        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            return false;
+        }
+
+        $zip->addFromString('data.yaml', "path: .\ntrain: images/train\nval: images/val\nnames:\n  0: crazing\n  1: inclusion\n  2: patches\n  3: pitted_surface\n  4: rolled_in_scale\n  5: scratches\n  6: crease\n  7: crescent_gap\n  8: inclusion_gc10\n  9: oil_spot\n  10: punching\n  11: rolled_pit\n  12: silk_spot\n  13: waist_folding\n  14: water_spot\n");
+        $uploadsRoot = realpath(__DIR__ . '/../../public');
+        $added = 0;
+        foreach ($samples as $idx => $row) {
+            $relImg = ltrim((string)($row['image_path'] ?? ''), '/');
+            $absImg = $uploadsRoot ? realpath($uploadsRoot . DIRECTORY_SEPARATOR . $relImg) : false;
+            if (!$absImg || !is_file($absImg)) {
+                continue;
+            }
+            $split = ($idx % 5 === 0) ? 'val' : 'train';
+            $baseName = 'al_' . (int)$row['id'] . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', basename($absImg));
+            $zip->addFile($absImg, "images/{$split}/{$baseName}");
+            $zip->addFromString("labels/{$split}/" . pathinfo($baseName, PATHINFO_FILENAME) . '.txt', '');
+            $added++;
+        }
+        $zip->close();
+
+        if ($added === 0) {
+            @unlink($zipPath);
+            return false;
+        }
+
+        $res = $this->aiClient->startRetrain($zipPath, 5, true);
+        @unlink($zipPath);
+        if (!empty($res['success'])) {
+            $cfg['last_count'] = $currentCount;
+            @file_put_contents($cfgFile, json_encode($cfg));
+            return true;
+        }
+        return false;
     }
 }

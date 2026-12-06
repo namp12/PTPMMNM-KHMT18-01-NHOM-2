@@ -166,4 +166,71 @@ class PythonAiClient
 
         return ['status' => 'offline', 'error' => "Không thể kết nối FastAPI tại {$endpoint}"];
     }
+
+    /**
+     * Gửi gói YOLO dataset (.zip) sang Python AI để bắt đầu fine-tune ở chế độ nền.
+     */
+    public function startRetrain(string $zipPath, int $epochs = 5, bool $autoReload = true): array
+    {
+        if (!is_file($zipPath)) {
+            return ['success' => false, 'error' => 'Không tìm thấy file dataset.zip'];
+        }
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $this->apiKey;
+        }
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$this->baseUrl}/v1/retrain",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => [
+                'dataset_zip' => new CURLFile($zipPath, 'application/zip', 'active_learning_dataset.zip'),
+                'epochs' => (string)max(1, min(100, $epochs)),
+                'auto_reload' => $autoReload ? 'true' : 'false',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        if ($raw === false || $code < 200 || $code >= 300) {
+            return ['success' => false, 'error' => $decoded['detail'] ?? ($err ?: "HTTP {$code}")];
+        }
+        return is_array($decoded) ? $decoded : ['success' => true];
+    }
+
+    /**
+     * Lấy trạng thái tiến trình tự học (Auto-Retrain) từ Python AI.
+     */
+    public function getRetrainStatus(): array
+    {
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $this->apiKey;
+        }
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$this->baseUrl}/v1/retrain/status",
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($raw !== false && $code === 200) {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+        return ['success' => false, 'state' => ['status' => 'offline', 'message' => 'Không kết nối được Python AI Service.']];
+    }
 }

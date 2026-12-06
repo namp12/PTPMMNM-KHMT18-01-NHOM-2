@@ -1,6 +1,10 @@
 import hmac
+import os
 import re
+import shutil
+import threading
 import time
+import zipfile
 import logging
 from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, status
@@ -440,3 +444,160 @@ async def inspect_batch(
         "defect_count": def_cnt,
         "results": results,
     }
+
+
+RETRAIN_STATE = {
+    "status": "idle",
+    "started_at": None,
+    "finished_at": None,
+    "epochs": 0,
+    "sample_count": 0,
+    "progress_pct": 0,
+    "message": "Sẵn sàng huấn luyện lại khi có dữ liệu Active Learning mới.",
+    "new_model_path": None,
+    "metrics": {},
+}
+_retrain_lock = threading.Lock()
+
+
+def _run_retrain_worker(work_dir: str, yaml_path: str, epochs: int, imgsz: int, auto_reload: bool):
+    global RETRAIN_STATE
+    try:
+        from ultralytics import YOLO
+
+        base_weights = config.MODEL_PATH if os.path.isfile(config.MODEL_PATH) else "yolov8n.pt"
+        with _retrain_lock:
+            RETRAIN_STATE["progress_pct"] = 15
+            RETRAIN_STATE["message"] = f"Đang nạp trọng số nền ({os.path.basename(base_weights)}) và bắt đầu fine-tune {epochs} epochs..."
+
+        model = YOLO(base_weights)
+
+        def _on_epoch_end(trainer):
+            done = int(getattr(trainer, "epoch", 0)) + 1
+            pct = min(95, 15 + int(80 * done / max(1, epochs)))
+            with _retrain_lock:
+                RETRAIN_STATE["progress_pct"] = pct
+                RETRAIN_STATE["message"] = f"Đang huấn luyện epoch {done}/{epochs}..."
+
+        model.add_callback("on_train_epoch_end", _on_epoch_end)
+        results = model.train(
+            data=yaml_path,
+            epochs=epochs,
+            imgsz=imgsz,
+            project=os.path.join(work_dir, "runs"),
+            name="active_retrain",
+            exist_ok=True,
+            verbose=False,
+        )
+
+        best_pt = os.path.join(work_dir, "runs", "active_retrain", "weights", "best.pt")
+        models_dir = os.path.dirname(os.path.abspath(config.MODEL_PATH)) or "models"
+        os.makedirs(models_dir, exist_ok=True)
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        dest_pt = os.path.join(models_dir, f"best_al_{ts}.pt")
+
+        if os.path.isfile(best_pt):
+            shutil.copy2(best_pt, dest_pt)
+            if auto_reload:
+                detector.reload(dest_pt)
+        else:
+            dest_pt = None
+
+        metrics = {}
+        try:
+            if hasattr(results, "results_dict") and isinstance(results.results_dict, dict):
+                metrics = {k: round(float(v), 4) for k, v in results.results_dict.items() if isinstance(v, (int, float))}
+        except Exception:
+            pass
+
+        with _retrain_lock:
+            RETRAIN_STATE.update({
+                "status": "completed",
+                "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "progress_pct": 100,
+                "message": "Huấn luyện hoàn tất!" + (" Đã nạp nóng mô hình mới." if (dest_pt and auto_reload) else ""),
+                "new_model_path": dest_pt,
+                "metrics": metrics,
+            })
+    except Exception as exc:
+        logger.exception("Active Learning retrain failed")
+        with _retrain_lock:
+            RETRAIN_STATE.update({
+                "status": "failed",
+                "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "progress_pct": 0,
+                "message": f"Lỗi huấn luyện: {exc}",
+            })
+
+
+@app.post("/v1/retrain", dependencies=[Depends(verify_api_key)])
+async def start_retrain(
+    dataset_zip: UploadFile = File(...),
+    epochs: int = Form(default=5),
+    imgsz: int = Form(default=640),
+    auto_reload: bool = Form(default=True),
+):
+    """Nhận gói YOLO dataset (.zip) từ PHP Active Learning và fine-tune mô hình ở chế độ nền."""
+    with _retrain_lock:
+        if RETRAIN_STATE["status"] == "running":
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content={"success": False, "detail": "Đang có tiến trình huấn luyện chạy nền."},
+            )
+
+    epochs = max(1, min(100, int(epochs)))
+    imgsz = max(320, min(1280, int(imgsz)))
+
+    work_dir = os.path.abspath(os.path.join("train", "active_learning_run"))
+    if os.path.isdir(work_dir):
+        shutil.rmtree(work_dir, ignore_errors=True)
+    os.makedirs(work_dir, exist_ok=True)
+
+    zip_path = os.path.join(work_dir, "dataset.zip")
+    with open(zip_path, "wb") as f:
+        f.write(await dataset_zip.read())
+
+    extract_dir = os.path.join(work_dir, "dataset")
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(extract_dir)
+
+    yaml_path = None
+    sample_count = 0
+    for root, _, files_in_dir in os.walk(extract_dir):
+        for fn in files_in_dir:
+            if fn == "data.yaml" and yaml_path is None:
+                yaml_path = os.path.join(root, fn)
+            if fn.lower().endswith((".jpg", ".jpeg", ".png", ".bmp")):
+                sample_count += 1
+
+    if not yaml_path:
+        return _error_response(status.HTTP_400_BAD_REQUEST, "MISSING_YAML", "dataset_zip", "Không tìm thấy data.yaml trong gói dataset.")
+
+    with _retrain_lock:
+        RETRAIN_STATE.update({
+            "status": "running",
+            "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "finished_at": None,
+            "epochs": epochs,
+            "sample_count": sample_count,
+            "progress_pct": 5,
+            "message": f"Đã nhận {sample_count} ảnh, đang khởi tạo huấn luyện...",
+            "new_model_path": None,
+            "metrics": {},
+        })
+
+    t = threading.Thread(
+        target=_run_retrain_worker,
+        args=(work_dir, yaml_path, epochs, imgsz, auto_reload),
+        daemon=True,
+    )
+    t.start()
+
+    return {"success": True, "state": RETRAIN_STATE}
+
+
+@app.get("/v1/retrain/status", dependencies=[Depends(verify_api_key)])
+async def get_retrain_status():
+    """Trả về trạng thái tiến trình tự học (Auto-Retrain) hiện tại."""
+    with _retrain_lock:
+        return {"success": True, "state": dict(RETRAIN_STATE)}

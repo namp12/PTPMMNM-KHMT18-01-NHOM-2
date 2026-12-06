@@ -110,6 +110,16 @@ try {
             $controller->apiCameraLive();
             break;
 
+        case 'api_retrain_start':
+            $controller = new ModelController();
+            $controller->triggerAutoRetrain();
+            break;
+
+        case 'api_retrain_status':
+            $controller = new ModelController();
+            $controller->retrainStatus();
+            break;
+
         case 'batches':
             $controller = new BatchController();
             $controller->index();

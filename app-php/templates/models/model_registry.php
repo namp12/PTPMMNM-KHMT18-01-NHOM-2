@@ -48,6 +48,89 @@ $verifiedSamples = $verifiedSamples ?? [];
     <?php endif; ?>
 
     <!-- Collapsible Register New Model Form -->
+    <!-- Auto-Retrain / Self-Learning Card -->
+    <div class="qc-card mb-4" style="border-left: 4px solid #10b981;"
+         x-data='{
+            epochs: 5,
+            autoReload: true,
+            loading: false,
+            state: { status: "idle", progress_pct: 0, message: "Sẵn sàng tự học từ <?= count($verifiedSamples ?? []) ?> mẫu đã xác nhận.", sample_count: <?= count($verifiedSamples ?? []) ?> },
+            pollTimer: null,
+            init() { this.fetchStatus(); },
+            async fetchStatus() {
+                try {
+                    const r = await fetch("index.php?page=api_retrain_status");
+                    const d = await r.json();
+                    if (d && d.state) {
+                        this.state = d.state;
+                        if (this.state.status === "running" && !this.pollTimer) {
+                            this.pollTimer = setInterval(() => this.fetchStatus(), 3000);
+                        } else if (this.state.status !== "running" && this.pollTimer) {
+                            clearInterval(this.pollTimer);
+                            this.pollTimer = null;
+                            if (d.auto_registered) {
+                                setTimeout(() => window.location.reload(), 1200);
+                            }
+                        }
+                    }
+                } catch (e) {}
+            },
+            async startRetrain() {
+                this.loading = true;
+                try {
+                    const fd = new FormData();
+                    fd.append("csrf_token", "<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>");
+                    fd.append("epochs", this.epochs);
+                    fd.append("auto_reload", this.autoReload ? "1" : "0");
+                    const r = await fetch("index.php?page=api_retrain_start", { method: "POST", body: fd });
+                    const d = await r.json();
+                    if (d.success && d.state) {
+                        this.state = d.state;
+                        if (!this.pollTimer) this.pollTimer = setInterval(() => this.fetchStatus(), 3000);
+                    } else {
+                        alert(d.error || "Không thể bắt đầu tự học.");
+                    }
+                } catch (e) {
+                    alert("Lỗi kết nối máy chủ.");
+                } finally {
+                    this.loading = false;
+                }
+            }
+         }'>
+        <div class="qc-card-body d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <div class="flex-grow-1">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <i class="bi bi-stars text-success fs-5"></i>
+                    <h2 class="h6 fw-bold mb-0">Vòng lặp Tự học AI (Closed-Loop Active Learning)</h2>
+                    <span class="badge"
+                          :class="state.status === 'running' ? 'bg-warning text-dark' : (state.status === 'completed' ? 'bg-success' : (state.status === 'failed' ? 'bg-danger' : 'bg-secondary'))"
+                          x-text="state.status === 'running' ? 'Đang huấn luyện...' : (state.status === 'completed' ? 'Hoàn tất' : (state.status === 'failed' ? 'Lỗi' : 'Sẵn sàng'))"></span>
+                </div>
+                <p class="small text-muted mb-2" x-text="state.message"></p>
+                <div class="progress" style="height: 8px;" x-show="state.status === 'running' || state.progress_pct > 0">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                         role="progressbar" :style="'width: ' + (state.progress_pct || 0) + '%'"></div>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <select class="form-select form-select-sm" style="width: auto;" x-model="epochs" :disabled="state.status === 'running'">
+                    <option value="5">5 epochs (Nhanh)</option>
+                    <option value="10">10 epochs (Chuẩn)</option>
+                    <option value="20">20 epochs (Sâu)</option>
+                </select>
+                <div class="form-check form-switch mb-0 me-1">
+                    <input class="form-check-input" type="checkbox" id="autoReloadSwitch" x-model="autoReload" :disabled="state.status === 'running'">
+                    <label class="form-check-label small" for="autoReloadSwitch">Nạp nóng</label>
+                </div>
+                <button type="button" class="btn btn-success btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold"
+                        @click="startRetrain()" :disabled="loading || state.status === 'running'">
+                    <i class="bi bi-cpu"></i>
+                    <span x-text="state.status === 'running' ? 'Đang học...' : 'Tự học ngay'"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <div class="qc-card mb-4" x-show="showAddModel" x-cloak style="border-top: 3px solid var(--qc-accent);">
         <div class="qc-card-header">
             <h2 class="qc-card-title">
