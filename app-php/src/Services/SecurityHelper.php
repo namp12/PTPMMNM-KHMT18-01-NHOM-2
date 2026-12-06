@@ -195,4 +195,33 @@ class SecurityHelper
         self::startSecureSession();
         unset($_SESSION['login_attempts'], $_SESSION['login_locked_until']);
     }
+
+    /**
+     * Kiểm tra độ mạnh mật khẩu (tối thiểu 8 ký tự, gồm cả chữ và số)
+     */
+    public static function validatePasswordStrength(string $password): ?string
+    {
+        if (strlen($password) < 8) {
+            return 'Mật khẩu phải có ít nhất 8 ký tự.';
+        }
+        if (!preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+            return 'Mật khẩu phải chứa ít nhất 1 chữ cái và 1 chữ số.';
+        }
+        return null;
+    }
+
+    /**
+     * Ghi nhật ký sự kiện bảo mật (JSON Lines) ngoài thư mục public
+     */
+    public static function logSecurityEvent(string $event, string $detail = ''): void
+    {
+        $entry = json_encode([
+            'ts'     => date('c'),
+            'event'  => $event,
+            'ip'     => $_SERVER['REMOTE_ADDR'] ?? 'cli',
+            'user'   => $_SESSION['user']['username'] ?? 'guest',
+            'detail' => mb_substr($detail, 0, 300),
+        ], JSON_UNESCAPED_UNICODE);
+        @file_put_contents(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qc_security_audit.log', $entry . "\n", FILE_APPEND | LOCK_EX);
+    }
 }

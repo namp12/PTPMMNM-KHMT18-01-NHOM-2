@@ -205,7 +205,13 @@ class ModelController
      */
     public function exportActiveLearningJson(): void
     {
-        AuthController::requireAuth();
+        $user = AuthController::requireAuth();
+        if (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
+            SecurityHelper::logSecurityEvent('RBAC_DENIED', 'export_active_learning_yolo');
+            http_response_code(403);
+            echo 'Chỉ Trưởng nhóm QC hoặc Quản trị viên mới được xuất dữ liệu Active Learning.';
+            exit;
+        }
         $rows = $this->registryModel->getVerifiedActiveLearningSamples(1000);
 
         $grouped = [];
@@ -243,7 +249,13 @@ class ModelController
      */
     public function exportActiveLearningYolo(): void
     {
-        AuthController::requireAuth();
+        $user = AuthController::requireAuth();
+        if (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
+            SecurityHelper::logSecurityEvent('RBAC_DENIED', 'export_active_learning_yolo');
+            http_response_code(403);
+            echo 'Chỉ Trưởng nhóm QC hoặc Quản trị viên mới được xuất gói dữ liệu YOLO.';
+            exit;
+        }
 
         if (!class_exists('ZipArchive')) {
             http_response_code(501);

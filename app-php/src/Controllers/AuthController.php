@@ -46,10 +46,12 @@ class AuthController
                                     'full_name' => $user['full_name'],
                                     'role'      => $user['role']
                                 ];
+                                SecurityHelper::logSecurityEvent('LOGIN_SUCCESS', "username={$username}");
                                 header('Location: index.php?page=inspection');
                                 exit;
                             } else {
                                 SecurityHelper::recordFailedLogin();
+                                SecurityHelper::logSecurityEvent('LOGIN_FAILED', "username={$username}");
                                 $error = 'Tên đăng nhập hoặc mật khẩu không chính xác.';
                             }
                         } catch (\Throwable $e) {

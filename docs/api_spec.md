@@ -1,88 +1,75 @@
-# Đặc tả API Dịch vụ AI Phát hiện Lỗi Bề mặt (`service-python`)
+# Đặc tả API — Surface Defect Detection QC System
 
-Base URL mặc định: `http://127.0.0.1:8000`
+Tài liệu mô tả đầy đủ các endpoint giữa **Web Portal (PHP 8)** và **AI Microservice (Python FastAPI)**.
 
 ---
 
-## 1. Kiểm tra trạng thái hệ thống (`GET /health`)
+## 1. Python FastAPI AI Service (`http://127.0.0.1:8000`)
 
-Kiểm tra sức khỏe dịch vụ FastAPI và trạng thái nạp mô hình YOLOv8 (`best.pt`).
+> **Xác thực:** Nếu biến môi trường `AI_API_KEY` được cấu hình, mọi request `POST` phải gửi kèm header `X-API-Key: <key>`.
 
-### Response `200 OK`
+### 1.1. `GET /health` & `GET /`
+Kiểm tra trạng thái dịch vụ và mô hình đang nạp.
+- **Response (`200 OK`):**
 ```json
 {
   "status": "healthy",
   "app_name": "Surface Defect Detection AI Service",
   "version": "1.0.0",
-  "model_loaded": false,
-  "model_path": "service-python/models/best.pt",
-  "defect_classes": [
-    "crazing",
-    "inclusion",
-    "patches",
-    "pitted_surface",
-    "rolled-in_scale",
-    "scratches"
-  ]
+  "model_loaded": true,
+  "model_path": "/mnt/d/ptpmmnm/service-python/models/best.pt",
+  "defect_classes": ["crazing", "inclusion", "patches", "..."]
 }
 ```
 
----
+### 1.2. `GET /v1/classes`
+Trả về danh sách các lớp khuyết tật mà mô hình hiện tại hỗ trợ (`6`, `10` hoặc `15` lớp).
 
-## 2. Kiểm định bề mặt qua tệp tải lên (`POST /v1/inspect`)
-
-Endpoint chính được `app-php/src/Services/PythonAiClient.php` gọi khi nhân viên QC tải ảnh sản phẩm lên hoặc bấm **Thử lại chấm AI**.
-
-### Request (`multipart/form-data`)
-| Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
-| :--- | :--- | :---: | :--- |
-| `file` | File (Binary) | Có | Tệp ảnh bề mặt (`JPG`, `JPEG`, `PNG`, `BMP`) |
-| `product_code` | String | Có | Mã nhận diện sản phẩm (không được rỗng) |
-| `confidence_threshold` | Float | Không | Ngưỡng tin cậy từ `0.05` đến `0.99` (Mặc định: `0.45`) |
-| `enhance_contrast` | Boolean | Không | `true` để chạy bộ lọc CLAHE tăng tương phản trước khi suy luận |
-
-### Ví dụ gọi bằng `curl.exe` (PowerShell)
-```powershell
-curl.exe -X POST http://127.0.0.1:8000/v1/inspect `
-  -F "file=@data/sample/sample_defect_01.jpg" `
-  -F "product_code=STEEL-ROLL-002" `
-  -F "confidence_threshold=0.45" `
-  -F "enhance_contrast=false"
-```
-
----
-
-## 3. Kiểm định bề mặt qua JSON Base64 (`POST /v1/inspect-base64`)
-
-Hỗ trợ gọi trực tiếp bằng tệp JSON mẫu [`data/sample/sample_request.json`](../data/sample/sample_request.json):
-```powershell
-curl.exe -H "Content-Type: application/json" --data-binary "@data/sample/sample_request.json" http://127.0.0.1:8000/v1/inspect-base64
-```
-
-### Response `200 OK`
+### 1.3. `POST /v1/inspect`
+Nhận diện khuyết tật từ tệp ảnh tải lên (`multipart/form-data`).
+- **Tham số Form:**
+  - `file` *(bắt buộc)*: Ảnh `.jpg`, `.jpeg`, `.png`, `.bmp` (tối đa `MAX_UPLOAD_MB=10`).
+  - `product_code` *(bắt buộc)*: Mã sản phẩm (`^[A-Za-z0-9._-]{1,64}$`).
+  - `confidence_threshold` *(tùy chọn, mặc định `0.45`)*: `0.05` – `0.99`.
+  - `enhance_contrast` *(tùy chọn, mặc định `false`)*: Bật bộ lọc CLAHE.
+- **Response (`200 OK`):**
 ```json
 {
   "success": true,
-  "product_code": "DEMO-023",
-  "status": "OK",
-  "defect_count": 0,
-  "max_confidence": 0.0,
-  "defects": [],
-  "annotated_image_base64": "/9j/4AAQSkZJRgABAQAAAQABAAD...",
+  "product_code": "STEEL-01",
+  "status": "DEFECT",
+  "defect_count": 1,
+  "max_confidence": 0.9124,
+  "defects": [
+    {
+      "defect_type": "scratches",
+      "confidence": 0.9124,
+      "box": { "x1": 42, "y1": 18, "x2": 180, "y2": 64 }
+    }
+  ],
+  "annotated_image_base64": "...",
   "model_version": "yolov8n-surface-v1",
-  "processing_time_ms": 24.5,
+  "processing_time_ms": 14.2,
   "message": "Kiểm định bề mặt thành công"
 }
 ```
 
+### 1.4. `POST /v1/inspect-base64`
+Nhận diện khuyết tật từ chuỗi ảnh Base64 (`application/json` với `product_code`, `image_base64`, `confidence_threshold`, `enhance_contrast`).
+
+### 1.5. `POST /v1/models/reload`
+Nạp lại trọng số `.pt` động từ thư mục `service-python/models/` mà không cần khởi động lại FastAPI.
+- **Tham số Form:** `model_path` (ví dụ `best.pt` hoặc `best_gc10.pt`).
+- **Response (`200 OK`):** Trả về `success`, `model_loaded`, `model_path` và danh sách `defect_classes` mới.
+
 ---
 
-## 4. Bảng mã lỗi HTTP chuẩn hóa (kèm trường liên quan)
+## 2. PHP Web Portal Endpoints (`app-php/public/index.php`)
 
-| Mã lỗi | `error_code` | Ý nghĩa & Trường liên quan (`field`) |
-| :--- | :--- | :--- |
-| `400 Bad Request` | `INVALID_FILE_TYPE` / `EMPTY_FILE` | `field: "file"` — Tệp ảnh rỗng (0 bytes) hoặc sai định dạng (không phải JPG/PNG/BMP). |
-| `422 Unprocessable Entity` | `VALIDATION_ERROR` / `MISSING_FIELD` | Chỉ rõ `field` bị thiếu hoặc rỗng (VD: `file`, `product_code`, `image_base64`). |
-| `422 Unprocessable Entity` | `INVALID_RANGE` | `field: "confidence_threshold"` — Giá trị nằm ngoài khoảng `[0.05, 0.99]`. |
-| `422 Unprocessable Entity` | `UNDECODABLE_IMAGE` | `field: "file"` hoặc `"image_base64"` — Dữ liệu ảnh bị hỏng không giải mã được bằng OpenCV. |
-| `500 Internal Server Error` | `INTERNAL_ERROR` | `field: "server"` — Lỗi nội bộ trong quá trình suy luận mô hình. |
+- `GET index.php?page=ai_health`: Proxy JSON kiểm tra trạng thái FastAPI cho Topbar pill.
+- `POST index.php?page=api_camera_scan`: Nhận ảnh chụp từ Camera (`csrf_token` + `surface_image`), lưu vào MySQL + `storage/` và trả JSON kết quả.
+- `POST index.php?page=api_camera_live`: Nhận khung hình realtime (`csrf_token` + `surface_image`), gọi FastAPI, xóa file tạm ngay và trả JSON `defects[]` để vẽ `<canvas>` overlay (không ghi vào MySQL).
+- `GET index.php?page=export_csv`: Xuất danh sách kiểm định ra CSV (đã làm sạch chống Formula Injection).
+- `GET index.php?page=export_active_learning`: Xuất dữ liệu đã QC duyệt ra JSON.
+- `GET index.php?page=export_active_learning_yolo`: Xuất dữ liệu đã QC duyệt ra gói `.zip` chuẩn Ultralytics YOLOv8 (`data.yaml`, `images/train/`, `labels/train/`).
+- `GET index.php?page=dataset_sample&path=...`: Phục vụ ảnh mẫu an toàn từ `data/datasets/`.
