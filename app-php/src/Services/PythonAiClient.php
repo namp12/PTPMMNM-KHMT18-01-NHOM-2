@@ -115,6 +115,35 @@ class PythonAiClient
     }
 
     /**
+     * Yêu cầu FastAPI nạp lại tệp trọng số .pt động
+     */
+    public function reloadModel(string $modelFilename): array
+    {
+        $ch = curl_init("{$this->baseUrl}/v1/models/reload");
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $this->apiKey;
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => ['model_path' => basename($modelFilename)],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($raw === false || $code < 200 || $code >= 300) {
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            return ['success' => false, 'error' => $decoded['detail'] ?? ($err ?: "HTTP {$code}")];
+        }
+        return json_decode($raw, true) ?: ['success' => true];
+    }
+
+    /**
      * Kiểm tra trạng thái hoạt động của dịch vụ AI
      */
     public function checkHealth(): array

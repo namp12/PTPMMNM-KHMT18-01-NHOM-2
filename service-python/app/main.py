@@ -293,3 +293,32 @@ async def inspect_surface_base64(payload: InspectBase64Request):
             "image_base64",
             "Không thể giải mã hoặc xử lý ảnh Base64."
         )
+
+
+@app.post("/v1/models/reload", dependencies=[Depends(verify_api_key)])
+def reload_model(model_path: str = Form(...)):
+    """Nạp lại trọng số YOLOv8 động từ thư mục service-python/models/."""
+    import os
+    models_root = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models"))
+    candidate = os.path.realpath(os.path.join(models_root, os.path.basename(model_path)))
+
+    if not candidate.startswith(models_root) or not os.path.isfile(candidate) or not candidate.endswith(".pt"):
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            "MODEL_NOT_FOUND",
+            "model_path",
+            f"Không tìm thấy tệp trọng số .pt hợp lệ trong models/: {os.path.basename(model_path)}"
+        )
+
+    detector.model_path = candidate
+    detector.classes = list(config.DEFECT_CLASSES)
+    detector.yolo_model = None
+    detector.is_real_yolo = False
+    detector._initialize_model()
+
+    return {
+        "success": True,
+        "model_loaded": detector.is_real_yolo,
+        "model_path": detector.model_path,
+        "defect_classes": detector.classes,
+    }

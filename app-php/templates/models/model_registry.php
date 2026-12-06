@@ -172,6 +172,16 @@ $verifiedSamples = $verifiedSamples ?? [];
                                     <button type="submit" class="btn btn-primary btn-sm w-100">Lưu</button>
                                 </div>
                             </form>
+
+                            <?php if (!empty($m['weights_path'])): ?>
+                                <form method="POST" action="index.php?page=models" class="mt-2">
+                                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                                    <input type="hidden" name="reload_weights_path" value="<?= htmlspecialchars((string)$m['weights_path'], ENT_QUOTES, 'UTF-8') ?>">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm w-100 font-mono">
+                                        <i class="bi bi-arrow-repeat me-1"></i> Nạp trọng số lên AI (<?= htmlspecialchars(basename((string)$m['weights_path']), ENT_QUOTES, 'UTF-8') ?>)
+                                    </button>
+                                </form>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>

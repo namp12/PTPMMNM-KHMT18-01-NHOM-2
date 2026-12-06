@@ -74,6 +74,16 @@ class ModelController
                     $this->registryModel->updateConfig($id, $conf, $isActive);
                     $message = "Đã cập nhật cấu hình cho mô hình #{$id}.";
                 }
+            } elseif (isset($_POST['reload_weights_path'])) {
+                $weights = trim((string)$_POST['reload_weights_path']);
+                $client = new \App\Services\PythonAiClient();
+                $res = $client->reloadModel($weights);
+                if (!empty($res['success'])) {
+                    $clsCount = count($res['defect_classes'] ?? []);
+                    $message = "AI Service đã nạp trọng số " . basename($weights) . " ({$clsCount} lớp khuyết tật).";
+                } else {
+                    $error = 'Không thể nạp trọng số lên AI Service: ' . ($res['error'] ?? 'FastAPI offline');
+                }
             }
         }
 
