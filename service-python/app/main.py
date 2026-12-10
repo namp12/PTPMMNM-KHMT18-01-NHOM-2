@@ -4,6 +4,8 @@ import re
 import shutil
 import threading
 import time
+import hashlib
+from collections import deque
 import zipfile
 import logging
 from typing import Optional
@@ -49,6 +51,8 @@ async def add_security_headers(request, call_next):
     return response
 
 detector = SurfaceDefectDetector()
+
+RECENT_PREDICTIONS = deque(maxlen=500)
 
 AI_STATS = {
     "total_requests": 0,
@@ -131,8 +135,12 @@ def get_ai_stats():
     }
 
 
-@app.get("/v1/classes")
-def list_defect_classes():
+@app.get("/v1/uncertainty-samples", dependencies=[Depends(verify_api_key)])
+def uncertainty_samples(threshold: float = 0.6, limit: int = 50):
+    """Trả về các dự đoán có confidence thấp để ưu tiên gán nhãn (Active Learning)."""
+    items = [p for p in RECENT_PREDICTIONS if p["max_confidence"] < threshold]
+    items = items[-limit:]
+    return {"count": len(items), "threshold": threshold, "samples": items}
     """Trả về danh mục các loại khuyết tật bề mặt được hỗ trợ."""
     return {
         "classes": config.DEFECT_CLASSES,
@@ -231,6 +239,13 @@ async def inspect_surface(
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
 
+        RECENT_PREDICTIONS.append({
+            "product_code": clean_code,
+            "defect_count": defect_count,
+            "max_confidence": round(max_conf, 4),
+            "defect_types": [d.defect_type for d in defects],
+        })
+
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
         processing_time = round((time.time() - start_time) * 1000, 2)
         active_model_ver = config.MODEL_VERSION if detector.is_real_yolo else f"{config.MODEL_VERSION}-opencv-baseline"
@@ -307,6 +322,13 @@ async def inspect_surface_base64(payload: InspectBase64Request):
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
+
+        RECENT_PREDICTIONS.append({
+            "product_code": clean_code,
+            "defect_count": defect_count,
+            "max_confidence": round(max_conf, 4),
+            "defect_types": [d.defect_type for d in defects],
+        })
 
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
         processing_time = round((time.time() - start_time) * 1000, 2)
