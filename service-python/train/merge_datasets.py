@@ -7,9 +7,10 @@ Ví dụ sử dụng:
   python merge_datasets.py --sources D:/datasets/neu D:/datasets/self_captured --ok-dir D:/datasets/ok_surfaces --out D:/datasets/merged_surface
 """
 import argparse
+import math
 import shutil
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from train_yolo import group_split_by_object
 
@@ -38,23 +39,73 @@ def collect_labeled_images(source_dirs: List[Path]) -> List[tuple[Path, Path]]:
             # Tìm file nhãn .txt cùng stem trong labels/ hoặc ngay cạnh ảnh
             candidate_txt = img_path.with_suffix(".txt")
             labels_sibling = img_path.parent.parent / "labels" / f"{img_path.stem}.txt"
+            split_label: Optional[Path] = None
+            for parent in img_path.parents:
+                if parent.name.lower() == "images":
+                    relative_label = img_path.relative_to(parent).with_suffix(".txt")
+                    split_label = parent.parent / "labels" / relative_label
+                    break
             if candidate_txt.exists():
                 pairs.append((img_path, candidate_txt))
+            elif split_label and split_label.exists():
+                pairs.append((img_path, split_label))
             elif labels_sibling.exists():
                 pairs.append((img_path, labels_sibling))
     return pairs
 
 
-def collect_ok_images(ok_dir: Path) -> List[Path]:
+def collect_ok_images(ok_dir: Optional[Path]) -> List[Path]:
     """Thu thập ảnh bề mặt sạch (negative samples - không có khuyết tật)."""
     if not ok_dir or not ok_dir.exists():
         return []
     return [p for p in sorted(ok_dir.rglob("*")) if p.suffix.lower() in IMAGE_EXTS]
 
 
-def build_merged_dataset(source_dirs: List[Path], ok_dir: Path, output_dir: Path, class_names: List[str]):
+def validate_yolo_labels(labeled_pairs: List[tuple[Path, Path]], class_count: int) -> List[str]:
+    errors = []
+    for image_path, label_path in labeled_pairs:
+        try:
+            lines = label_path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError) as exc:
+            errors.append(f"{label_path}: cannot read label file ({exc})")
+            continue
+
+        for line_number, line in enumerate(lines, start=1):
+            parts = line.split()
+            if len(parts) != 5:
+                errors.append(f"{label_path}:{line_number}: expected 5 columns (class, x, y, width, height)")
+                continue
+            try:
+                class_id = int(parts[0])
+                coordinates = [float(value) for value in parts[1:]]
+            except ValueError:
+                errors.append(f"{label_path}:{line_number}: class and coordinates must be numeric")
+                continue
+            if not 0 <= class_id < class_count:
+                errors.append(f"{label_path}:{line_number}: class id {class_id} is outside 0..{class_count - 1}")
+            if not all(math.isfinite(value) for value in coordinates):
+                errors.append(f"{label_path}:{line_number}: coordinates must be finite numbers")
+            elif not (
+                0 <= coordinates[0] <= 1
+                and 0 <= coordinates[1] <= 1
+                and 0 < coordinates[2] <= 1
+                and 0 < coordinates[3] <= 1
+            ):
+                errors.append(f"{label_path}:{line_number}: normalized box values must be within [0, 1] and size must be positive")
+    return errors
+
+
+def build_merged_dataset(source_dirs: List[Path], ok_dir: Optional[Path], output_dir: Path, class_names: List[str]):
     labeled_pairs = collect_labeled_images(source_dirs)
     ok_images = collect_ok_images(ok_dir)
+
+    if not class_names:
+        raise ValueError("At least one class name is required.")
+    label_errors = validate_yolo_labels(labeled_pairs, len(class_names))
+    if label_errors:
+        preview = "\n".join(f"- {error}" for error in label_errors[:20])
+        more = f"\n- ... and {len(label_errors) - 20} more error(s)" if len(label_errors) > 20 else ""
+        raise ValueError(f"Found {len(label_errors)} invalid YOLO label(s):\n{preview}{more}")
 
     label_map: Dict[Path, Path | None] = {img: lbl for img, lbl in labeled_pairs}
     for ok_img in ok_images:
@@ -116,9 +167,12 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=str, default="./merged_surface_dataset", help="Thư mục đầu ra")
     args = parser.parse_args()
 
-    build_merged_dataset(
-        source_dirs=[Path(s) for s in args.sources],
-        ok_dir=Path(args.ok_dir) if args.ok_dir else None,
-        output_dir=Path(args.out),
-        class_names=STANDARD_CLASSES,
-    )
+    try:
+        build_merged_dataset(
+            source_dirs=[Path(s) for s in args.sources],
+            ok_dir=Path(args.ok_dir) if args.ok_dir else None,
+            output_dir=Path(args.out),
+            class_names=STANDARD_CLASSES,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))

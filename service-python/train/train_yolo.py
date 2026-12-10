@@ -24,8 +24,18 @@ def group_split_by_object(image_paths: List[Path], train_ratio: float = 0.7, val
 
     group_keys = sorted(groups.keys())
     n = len(group_keys)
-    train_end = int(n * train_ratio)
-    val_end = int(n * (train_ratio + val_ratio))
+    if n == 1:
+        train_end = 1
+        val_end = 1
+    elif n == 2:
+        train_end = 1
+        val_end = 2
+    elif n > 2:
+        train_end = max(1, min(n - 2, int(n * train_ratio)))
+        val_end = max(train_end + 1, min(n - 1, int(n * (train_ratio + val_ratio))))
+    else:
+        train_end = 0
+        val_end = 0
 
     splits = {"train": [], "val": [], "test": []}
     for idx, key in enumerate(group_keys):
