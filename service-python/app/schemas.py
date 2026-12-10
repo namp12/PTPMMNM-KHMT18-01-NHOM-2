@@ -17,6 +17,7 @@ class InspectBase64Request(BaseModel):
     image_base64: str = Field(..., description="Dữ liệu ảnh dưới dạng Base64 string")
     confidence_threshold: Optional[float] = Field(None, description="Ngưỡng tin cậy (0.05 - 0.99)")
     enhance_contrast: bool = Field(False, description="Tùy chọn tăng cường tương phản CLAHE")
+    tiled_inference: bool = Field(False, description="Chế độ quét siêu chi tiết SAHI cho ảnh lớn")
 
 class InspectResponse(BaseModel):
     success: bool = True

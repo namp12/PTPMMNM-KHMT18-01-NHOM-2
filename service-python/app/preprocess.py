@@ -17,9 +17,14 @@ def decode_image_bytes(image_bytes: bytes) -> Optional[np.ndarray]:
 
 def decode_base64_image(base64_str: str) -> Optional[np.ndarray]:
     """Giải mã chuỗi Base64 thành ảnh numpy BGR."""
+    if not base64_str:
+        return None
     if "," in base64_str:
         base64_str = base64_str.split(",", 1)[1]
-    image_bytes = base64.b64decode(base64_str)
+    try:
+        image_bytes = base64.b64decode(base64_str, validate=False)
+    except Exception:
+        return None
     return decode_image_bytes(image_bytes)
 
 def encode_image_to_bytes(image: np.ndarray, format: str = ".jpg") -> bytes:

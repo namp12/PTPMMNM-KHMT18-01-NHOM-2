@@ -4,12 +4,11 @@ import re
 import shutil
 import threading
 import time
-import hashlib
 from collections import deque
 import zipfile
 import logging
 from typing import Optional
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, status
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -53,6 +52,7 @@ async def add_security_headers(request, call_next):
 detector = SurfaceDefectDetector()
 
 RECENT_PREDICTIONS = deque(maxlen=500)
+_telemetry_lock = threading.Lock()
 
 AI_STATS = {
     "total_requests": 0,
@@ -60,6 +60,35 @@ AI_STATS = {
     "total_latency_ms": 0.0,
     "class_counts": {},
 }
+
+
+def _record_inference_telemetry(product_code: str, defects: list, processing_time_ms: float) -> None:
+    """Cập nhật thống kê hiệu năng AI và lưu lịch sử dự đoán cho Active Learning."""
+    defect_count = len(defects)
+    confidences = [float(d.confidence) for d in defects]
+    max_conf = max(confidences, default=0.0)
+    min_conf = min(confidences, default=0.0)
+    final_status = "DEFECT" if defect_count > 0 else "OK"
+    # Điểm bất định (cao hơn = cần ưu tiên gán nhãn hơn)
+    uncertainty_score = round(1.0 - min_conf, 4) if defect_count > 0 else 1.0
+
+    with _telemetry_lock:
+        AI_STATS["total_requests"] += 1
+        AI_STATS["total_defects"] += defect_count
+        AI_STATS["total_latency_ms"] += float(processing_time_ms)
+        for d in defects:
+            AI_STATS["class_counts"][d.defect_type] = AI_STATS["class_counts"].get(d.defect_type, 0) + 1
+
+        RECENT_PREDICTIONS.append({
+            "product_code": product_code,
+            "status": final_status,
+            "defect_count": defect_count,
+            "max_confidence": round(max_conf, 4),
+            "min_confidence": round(min_conf, 4),
+            "uncertainty_score": uncertainty_score,
+            "defect_types": [d.defect_type for d in defects],
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
 
 PRODUCT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -123,29 +152,58 @@ def health_check():
 @app.get("/v1/stats")
 def get_ai_stats():
     """Thống kê hiệu năng suy luận AI theo thời gian thực."""
-    total_req = AI_STATS["total_requests"]
-    avg_ms = round(AI_STATS["total_latency_ms"] / total_req, 2) if total_req > 0 else 0.0
+    with _telemetry_lock:
+        total_req = AI_STATS["total_requests"]
+        avg_ms = round(AI_STATS["total_latency_ms"] / total_req, 2) if total_req > 0 else 0.0
+        total_defects = AI_STATS["total_defects"]
+        class_counts = dict(AI_STATS["class_counts"])
     return {
         "active_model": detector.model_path,
         "model_loaded": detector.is_real_yolo,
         "total_requests": total_req,
-        "total_defects": AI_STATS["total_defects"],
+        "total_defects": total_defects,
         "avg_latency_ms": avg_ms,
-        "class_counts": AI_STATS["class_counts"],
+        "class_counts": class_counts,
+    }
+
+
+@app.get("/v1/classes")
+def list_defect_classes():
+    """Trả về danh mục các loại khuyết tật bề mặt được hỗ trợ."""
+    classes = list(detector.classes) if detector.classes else list(config.DEFECT_CLASSES)
+    return {
+        "classes": classes,
+        "count": len(classes),
+        "model_version": config.MODEL_VERSION,
     }
 
 
 @app.get("/v1/uncertainty-samples", dependencies=[Depends(verify_api_key)])
-def uncertainty_samples(threshold: float = 0.6, limit: int = 50):
-    """Trả về các dự đoán có confidence thấp để ưu tiên gán nhãn (Active Learning)."""
-    items = [p for p in RECENT_PREDICTIONS if p["max_confidence"] < threshold]
-    items = items[-limit:]
-    return {"count": len(items), "threshold": threshold, "samples": items}
-    """Trả về danh mục các loại khuyết tật bề mặt được hỗ trợ."""
+def uncertainty_samples(
+    threshold: float = Query(default=0.6, ge=0.05, le=1.0, description="Ngưỡng confidence lọc mẫu bất định"),
+    limit: int = Query(default=50, ge=1, le=500, description="Số lượng mẫu tối đa trả về"),
+    include_ok: bool = Query(default=False, description="Có bao gồm ảnh OK (0 lỗi) để kiểm tra false-negative không"),
+):
+    """Trả về các dự đoán có confidence thấp nhất để ưu tiên gán nhãn (Active Learning)."""
+    with _telemetry_lock:
+        snapshot = list(RECENT_PREDICTIONS)
+
+    candidates = []
+    for idx, p in enumerate(snapshot):
+        if p["defect_count"] > 0:
+            if p["min_confidence"] < threshold:
+                candidates.append((idx, p))
+        elif include_ok:
+            candidates.append((idx, p))
+
+    # Ưu tiên mẫu có uncertainty_score cao nhất (confidence thấp nhất), bằng nhau thì lấy mới nhất
+    candidates.sort(key=lambda pair: (pair[1]["uncertainty_score"], pair[0]), reverse=True)
+    items = [p for _, p in candidates[:limit]]
     return {
-        "classes": config.DEFECT_CLASSES,
-        "count": len(config.DEFECT_CLASSES),
-        "model_version": config.MODEL_VERSION
+        "count": len(items),
+        "threshold": threshold,
+        "include_ok": include_ok,
+        "samples": items,
     }
 
 
@@ -239,15 +297,9 @@ async def inspect_surface(
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
 
-        RECENT_PREDICTIONS.append({
-            "product_code": clean_code,
-            "defect_count": defect_count,
-            "max_confidence": round(max_conf, 4),
-            "defect_types": [d.defect_type for d in defects],
-        })
-
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
         processing_time = round((time.time() - start_time) * 1000, 2)
+        _record_inference_telemetry(clean_code, defects, processing_time)
         active_model_ver = config.MODEL_VERSION if detector.is_real_yolo else f"{config.MODEL_VERSION}-opencv-baseline"
 
         return InspectResponse(
@@ -318,20 +370,17 @@ async def inspect_surface_base64(payload: InspectBase64Request):
         if payload.enhance_contrast:
             image = enhance_contrast_clahe(image)
 
-        defects, annotated_image = detector.detect(image, conf_threshold=payload.confidence_threshold)
+        if payload.tiled_inference:
+            defects, annotated_image = detector.detect_tiled(image, conf_threshold=payload.confidence_threshold)
+        else:
+            defects, annotated_image = detector.detect(image, conf_threshold=payload.confidence_threshold)
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
 
-        RECENT_PREDICTIONS.append({
-            "product_code": clean_code,
-            "defect_count": defect_count,
-            "max_confidence": round(max_conf, 4),
-            "defect_types": [d.defect_type for d in defects],
-        })
-
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
         processing_time = round((time.time() - start_time) * 1000, 2)
+        _record_inference_telemetry(clean_code, defects, processing_time)
         active_model_ver = config.MODEL_VERSION if detector.is_real_yolo else f"{config.MODEL_VERSION}-opencv-baseline"
 
         return InspectResponse(
@@ -359,11 +408,14 @@ async def inspect_surface_base64(payload: InspectBase64Request):
 @app.post("/v1/models/reload", dependencies=[Depends(verify_api_key)])
 def reload_model(model_path: str = Form(...)):
     """Nạp lại trọng số YOLOv8 động từ thư mục service-python/models/."""
-    import os
     models_root = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models"))
     candidate = os.path.realpath(os.path.join(models_root, os.path.basename(model_path)))
 
-    if not candidate.startswith(models_root) or not os.path.isfile(candidate) or not candidate.endswith(".pt"):
+    if (
+        os.path.commonpath([models_root, candidate]) != models_root
+        or not os.path.isfile(candidate)
+        or not candidate.endswith(".pt")
+    ):
         return _error_response(
             status.HTTP_404_NOT_FOUND,
             "MODEL_NOT_FOUND",
@@ -371,11 +423,7 @@ def reload_model(model_path: str = Form(...)):
             f"Không tìm thấy tệp trọng số .pt hợp lệ trong models/: {os.path.basename(model_path)}"
         )
 
-    detector.model_path = candidate
-    detector.classes = list(config.DEFECT_CLASSES)
-    detector.yolo_model = None
-    detector.is_real_yolo = False
-    detector._initialize_model()
+    detector.reload(candidate)
 
     return {
         "success": True,
@@ -392,7 +440,14 @@ async def analyze_severity(
     enhance_contrast: bool = Form(default=False),
 ):
     """Phân tích mức độ nghiêm trọng & tỷ lệ diện tích khuyết tật trên toàn bề mặt."""
-    raw = await file.read()
+    raw = await file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(raw) > config.MAX_UPLOAD_BYTES:
+        return _error_response(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            "FILE_TOO_LARGE",
+            "file",
+            f"Dung lượng tệp vượt quá giới hạn cho phép ({config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB)."
+        )
     image = decode_image_bytes(raw)
     if image is None:
         return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "UNDECODABLE_IMAGE", "file", "Không đọc được ảnh.")
@@ -442,7 +497,11 @@ async def inspect_batch(
     ok_cnt = 0
     def_cnt = 0
     for f in files:
-        raw = await f.read()
+        item_start = time.time()
+        raw = await f.read(config.MAX_UPLOAD_BYTES + 1)
+        if len(raw) > config.MAX_UPLOAD_BYTES:
+            results.append({"filename": f.filename, "success": False, "error": "Ảnh vượt quá dung lượng cho phép"})
+            continue
         img = decode_image_bytes(raw)
         if img is None:
             results.append({"filename": f.filename, "success": False, "error": "Ảnh không hợp lệ"})
@@ -450,6 +509,8 @@ async def inspect_batch(
         if enhance_contrast:
             img = enhance_contrast_clahe(img)
         defects, _ = detector.detect(img, conf_threshold=confidence_threshold)
+        item_ms = round((time.time() - item_start) * 1000, 2)
+        _record_inference_telemetry(f.filename or "batch-item", defects, item_ms)
         st = "DEFECT" if defects else "OK"
         if st == "OK":
             ok_cnt += 1
@@ -486,7 +547,26 @@ RETRAIN_STATE = {
 _retrain_lock = threading.Lock()
 
 
-def _run_retrain_worker(work_dir: str, yaml_path: str, epochs: int, imgsz: int, auto_reload: bool):
+def _safe_extract_zip(zip_path: str, extract_dir: str) -> None:
+    """Giải nén tệp zip an toàn, ngăn chặn tấn công Zip Slip."""
+    base_dir = os.path.realpath(extract_dir)
+    os.makedirs(base_dir, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            target_path = os.path.realpath(os.path.join(base_dir, member.filename))
+            if os.path.commonpath([base_dir, target_path]) != base_dir:
+                raise ValueError(f"Đường dẫn không hợp lệ trong gói zip: {member.filename}")
+        zf.extractall(base_dir)
+
+
+def _run_retrain_worker(
+    work_dir: str,
+    yaml_path: str,
+    epochs: int,
+    imgsz: int,
+    auto_reload: bool,
+    prev_map50: Optional[float] = None,
+):
     global RETRAIN_STATE
     try:
         from ultralytics import YOLO
@@ -530,7 +610,6 @@ def _run_retrain_worker(work_dir: str, yaml_path: str, epochs: int, imgsz: int, 
             pass
 
         new_map50 = metrics.get("metrics/mAP50(B)")
-        prev_map50 = RETRAIN_STATE.get("metrics", {}).get("metrics/mAP50(B)")
         should_reload = auto_reload
         guard_note = ""
         if should_reload and new_map50 is not None and prev_map50 is not None and new_map50 < (prev_map50 - 0.02):
@@ -592,8 +671,10 @@ async def start_retrain(
         f.write(await dataset_zip.read())
 
     extract_dir = os.path.join(work_dir, "dataset")
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(extract_dir)
+    try:
+        _safe_extract_zip(zip_path, extract_dir)
+    except (zipfile.BadZipFile, ValueError) as exc:
+        return _error_response(status.HTTP_400_BAD_REQUEST, "INVALID_ZIP", "dataset_zip", str(exc))
 
     yaml_path = None
     sample_count = 0
@@ -608,6 +689,7 @@ async def start_retrain(
         return _error_response(status.HTTP_400_BAD_REQUEST, "MISSING_YAML", "dataset_zip", "Không tìm thấy data.yaml trong gói dataset.")
 
     with _retrain_lock:
+        prev_map50 = RETRAIN_STATE.get("metrics", {}).get("metrics/mAP50(B)")
         RETRAIN_STATE.update({
             "status": "running",
             "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -622,12 +704,14 @@ async def start_retrain(
 
     t = threading.Thread(
         target=_run_retrain_worker,
-        args=(work_dir, yaml_path, epochs, imgsz, auto_reload),
+        args=(work_dir, yaml_path, epochs, imgsz, auto_reload, prev_map50),
         daemon=True,
     )
     t.start()
 
-    return {"success": True, "state": RETRAIN_STATE}
+    with _retrain_lock:
+        state_snapshot = dict(RETRAIN_STATE)
+    return {"success": True, "state": state_snapshot}
 
 
 @app.get("/v1/retrain/status", dependencies=[Depends(verify_api_key)])

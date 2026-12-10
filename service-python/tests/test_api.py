@@ -107,3 +107,48 @@ def test_inspect_base64_valid():
     body = response.json()
     assert body["product_code"] == "DEMO-023-B64"
     assert body["status"] in ("OK", "DEFECT")
+
+
+def test_stats_and_uncertainty_samples():
+    """Test thống kê /v1/stats được cập nhật và /v1/uncertainty-samples lọc đúng thứ tự bất định."""
+    from app import main as api_main
+    from app.schemas import BoundingBox, DefectItem
+
+    api_main.RECENT_PREDICTIONS.clear()
+    api_main._record_inference_telemetry(
+        "HIGH-CONF",
+        [DefectItem(defect_type="scratches", confidence=0.92, box=BoundingBox(x1=0, y1=0, x2=10, y2=10))],
+        12.5,
+    )
+    api_main._record_inference_telemetry(
+        "LOW-CONF-1",
+        [DefectItem(defect_type="crazing", confidence=0.41, box=BoundingBox(x1=0, y1=0, x2=10, y2=10))],
+        15.0,
+    )
+    api_main._record_inference_telemetry(
+        "MIXED-CONF",
+        [
+            DefectItem(defect_type="scratches", confidence=0.95, box=BoundingBox(x1=0, y1=0, x2=10, y2=10)),
+            DefectItem(defect_type="inclusion", confidence=0.35, box=BoundingBox(x1=20, y1=20, x2=30, y2=30)),
+        ],
+        18.0,
+    )
+    api_main._record_inference_telemetry("CLEAN-OK", [], 9.0)
+
+    stats_resp = client.get("/v1/stats")
+    assert stats_resp.status_code == 200
+    stats = stats_resp.json()
+    assert stats["total_requests"] >= 4
+    assert stats["total_defects"] >= 4
+
+    resp = client.get("/v1/uncertainty-samples?threshold=0.6&limit=10")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["count"] == 2
+    # Most uncertain (min_confidence 0.35) comes first, OK sample excluded by default
+    assert [s["product_code"] for s in data["samples"]] == ["MIXED-CONF", "LOW-CONF-1"]
+
+    resp_with_ok = client.get("/v1/uncertainty-samples?threshold=0.6&limit=10&include_ok=true")
+    assert resp_with_ok.status_code == 200
+    assert resp_with_ok.json()["count"] == 3
+
