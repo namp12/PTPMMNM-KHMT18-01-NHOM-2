@@ -84,7 +84,7 @@ class SurfaceDefectDetector:
         ordered = sorted(defects, key=lambda d: d.confidence, reverse=True)
         kept: List[DefectItem] = []
         for cand in ordered:
-            if all(self._iou(cand.bbox, k.bbox) < iou_thresh or cand.class_name != k.class_name for k in kept):
+            if all(cand.class_name != k.class_name or self._iou(cand.bbox, k.bbox) < iou_thresh for k in kept):
                 kept.append(cand)
         return kept
 
@@ -113,7 +113,7 @@ class SurfaceDefectDetector:
                 x1 = min(w, x0 + tile_size)
                 x0 = max(0, x1 - tile_size)
                 tile = image[y0:y1, x0:x1]
-                tile_defects, _ = self._detect_yolo(tile, threshold, tile.copy())
+                tile_defects, _ = self._detect_yolo(tile, threshold, tile)
                 for d in tile_defects:
                     d.bbox.x1 += x0
                     d.bbox.y1 += y0
@@ -166,11 +166,11 @@ class SurfaceDefectDetector:
         h, w = image.shape[:2]
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-        blurred = cv2.GaussianBlur(gray, (21, 21), 0)
+        blurred = cv2.GaussianBlur(gray, (15, 15), 0)
         diff = cv2.absdiff(gray, blurred)
 
         _, thresh = cv2.threshold(diff, 30, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
         cleaned = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
 
         contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
