@@ -49,6 +49,7 @@ class BatchController
                             'target_quantity'   => $targetQty,
                             'inspector_lead_id' => (int)$user['id'],
                         ]);
+                        SecurityHelper::logSecurityEvent('BATCH_CREATED', "batch_no={$batchNo}");
                         $message = "Đã tạo lô sản xuất mới: {$batchNo}";
                     } catch (\Throwable $e) {
                         error_log('[BatchController::create] ' . $e->getMessage());
@@ -58,10 +59,14 @@ class BatchController
             } elseif (isset($_POST['update_batch_status'])) {
                 $batchId = (int)($_POST['batch_id'] ?? 0);
                 $newStatus = $_POST['new_status'] ?? '';
-                if (!in_array($newStatus, ['IN_PROGRESS', 'COMPLETED', 'HOLD'], true)) {
+                if (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
+                    SecurityHelper::logSecurityEvent('RBAC_DENIED', 'update_batch_status');
+                    $error = 'Chỉ Trưởng nhóm QC hoặc Quản trị viên mới được đổi trạng thái lô sản xuất.';
+                } elseif (!in_array($newStatus, ['IN_PROGRESS', 'COMPLETED', 'HOLD'], true)) {
                     $error = 'Trạng thái lô không hợp lệ.';
                 } else {
                     $this->batchModel->updateStatus($batchId, $newStatus);
+                    SecurityHelper::logSecurityEvent('BATCH_STATUS_UPDATED', "batch_id={$batchId} status={$newStatus}");
                     $message = "Đã cập nhật trạng thái lô #{$batchId} sang {$newStatus}.";
                 }
             } elseif (isset($_POST['evaluate_hold_batch'])) {
@@ -111,7 +116,7 @@ class BatchController
         }
 
         $productModel = new \App\Models\ProductModel();
-        $items = $productModel->getAll('', $batchNo, 100, 0);
+        $items = $productModel->getAll(null, $batchNo, 1, 100);
 
         require __DIR__ . '/../../templates/batch/batch_print.php';
     }
@@ -119,7 +124,11 @@ class BatchController
     private function sendHoldWebhook(string $batchNo, float $ratePct, float $maxPct): void
     {
         $webhookUrl = trim((string)(getenv('HOLD_WEBHOOK_URL') ?: ''));
-        if ($webhookUrl === '' || !filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
+        if ($webhookUrl === '') {
+            return;
+        }
+        if (!SecurityHelper::isSafeOutboundUrl($webhookUrl)) {
+            SecurityHelper::logSecurityEvent('WEBHOOK_BLOCKED_SSRF', 'blocked_url=' . parse_url($webhookUrl, PHP_URL_HOST));
             return;
         }
         $payload = json_encode([
@@ -130,14 +139,28 @@ class BatchController
             'timestamp'       => date('c'),
         ], JSON_UNESCAPED_UNICODE);
 
+        $headers = ['Content-Type: application/json'];
+        $webhookSecret = trim((string)(getenv('HOLD_WEBHOOK_SECRET') ?: ''));
+        if ($webhookSecret !== '' && is_string($payload)) {
+            $headers[] = 'X-QC-Signature: sha256=' . hash_hmac('sha256', $payload, $webhookSecret);
+        }
+
         $ch = curl_init($webhookUrl);
-        curl_setopt_array($ch, [
+        $opts = [
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 2,
-        ]);
+            CURLOPT_TIMEOUT        => 3,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXREDIRS      => 0,
+        ];
+        if (defined('CURLPROTO_HTTPS') && defined('CURLPROTO_HTTP')) {
+            $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS | CURLPROTO_HTTP;
+            $opts[CURLOPT_REDIR_PROTOCOLS] = 0;
+        }
+        curl_setopt_array($ch, $opts);
         @curl_exec($ch);
         curl_close($ch);
     }

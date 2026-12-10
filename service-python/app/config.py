@@ -24,6 +24,12 @@ class AppConfig(BaseModel):
         os.getenv("ALLOWED_ORIGINS", "http://127.0.0.1:8080,http://localhost:8080")
     )
     MAX_UPLOAD_BYTES: int = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
+    MAX_IMAGE_PIXELS: int = int(os.getenv("MAX_IMAGE_PIXELS", "25000000"))
+    RATE_LIMIT_PER_MINUTE: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "120"))
+    MAX_RETRAIN_ZIP_BYTES: int = int(os.getenv("MAX_RETRAIN_ZIP_MB", "100")) * 1024 * 1024
+    MAX_RETRAIN_UNZIP_BYTES: int = int(os.getenv("MAX_RETRAIN_UNZIP_MB", "250")) * 1024 * 1024
+    MAX_RETRAIN_FILES: int = int(os.getenv("MAX_RETRAIN_FILES", "2000"))
+    ENABLE_SWAGGER_DOCS: bool = os.getenv("ENABLE_SWAGGER_DOCS", "true").strip().lower() in ("1", "true", "yes")
 
     # Model configuration
     MODEL_PATH: str = os.getenv("MODEL_PATH", str(BASE_DIR / "models" / "best.pt"))

@@ -19,11 +19,7 @@ class UserController
      */
     public function index(): void
     {
-        $currentUser = AuthController::requireAuth();
-        if (($currentUser['role'] ?? '') !== 'admin') {
-            http_response_code(403);
-            die('Bạn không có quyền truy cập trang Quản lý tài khoản (chỉ dành cho Admin).');
-        }
+        $currentUser = AuthController::requireRole(['admin']);
 
         $message = null;
         $error = null;
@@ -39,8 +35,8 @@ class UserController
 
                 if (!preg_match('/^[a-zA-Z0-9._-]{3,50}$/', $username)) {
                     $error = 'Tên đăng nhập chỉ gồm chữ, số, (- _ .) và dài 3–50 ký tự.';
-                } elseif (strlen($password) < 6 || strlen($password) > 128) {
-                    $error = 'Mật khẩu phải dài tối thiểu 6 ký tự.';
+                } elseif (($pwErr = SecurityHelper::validatePasswordStrength($password)) !== null) {
+                    $error = $pwErr;
                 } elseif ($fullName === '' || mb_strlen($fullName) > 100) {
                     $error = 'Họ tên không hợp lệ.';
                 } elseif (!in_array($role, ['qc_operator', 'qc_lead', 'admin'], true)) {
@@ -48,6 +44,7 @@ class UserController
                 } else {
                     try {
                         $this->userModel->create($username, $password, $fullName, $role);
+                        SecurityHelper::logSecurityEvent('USER_CREATED', "username={$username} role={$role}");
                         $message = "Đã tạo tài khoản mới: {$username}";
                     } catch (\Throwable $e) {
                         error_log('[UserController::create] ' . $e->getMessage());
@@ -61,15 +58,17 @@ class UserController
                     $error = 'Không thể tự khóa tài khoản admin đang đăng nhập.';
                 } else {
                     $this->userModel->toggleActive($targetId, $newActive);
+                    SecurityHelper::logSecurityEvent('USER_STATUS_CHANGED', "target_id={$targetId} active=" . ($newActive ? '1' : '0'));
                     $message = 'Đã cập nhật trạng thái hoạt động tài khoản #' . $targetId;
                 }
             } elseif (isset($_POST['reset_password_user_id'])) {
                 $targetId = (int)$_POST['reset_password_user_id'];
                 $newPass = (string)($_POST['new_password'] ?? '');
-                if (strlen($newPass) < 6 || strlen($newPass) > 128) {
-                    $error = 'Mật khẩu mới phải từ 6 ký tự trở lên.';
+                if (($pwErr = SecurityHelper::validatePasswordStrength($newPass)) !== null) {
+                    $error = $pwErr;
                 } else {
                     $this->userModel->resetPassword($targetId, $newPass);
+                    SecurityHelper::logSecurityEvent('USER_PASSWORD_RESET', "target_id={$targetId}");
                     $message = 'Đã đặt lại mật khẩu (BCRYPT) cho tài khoản #' . $targetId;
                 }
             }
@@ -84,32 +83,10 @@ class UserController
      */
     public function securityLogs(): void
     {
-        $currentUser = AuthController::requireAuth();
-        if (($currentUser['role'] ?? '') !== 'admin') {
-            SecurityHelper::logSecurityEvent('RBAC_DENIED', 'security_logs');
-            http_response_code(403);
-            die('Chỉ Quản trị viên (admin) mới được xem nhật ký bảo mật.');
-        }
+        AuthController::requireRole(['admin']);
 
         $eventFilter = trim((string)($_GET['event'] ?? ''));
-        $logFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qc_security_audit.log';
-        $logs = [];
-        if (is_file($logFile)) {
-            $lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-            foreach (array_reverse($lines) as $line) {
-                $item = json_decode($line, true);
-                if (!is_array($item)) {
-                    continue;
-                }
-                if ($eventFilter !== '' && ($item['event'] ?? '') !== $eventFilter) {
-                    continue;
-                }
-                $logs[] = $item;
-                if (count($logs) >= 200) {
-                    break;
-                }
-            }
-        }
+        $logs = SecurityHelper::readSecurityLogs($eventFilter, 200);
 
         require __DIR__ . '/../../templates/users/security_logs.php';
     }

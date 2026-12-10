@@ -87,7 +87,7 @@ class InspectionController
      */
     public function apiCameraScan(): void
     {
-        $user = AuthController::requireAuth();
+        $user = AuthController::requireAuth(true);
         header('Content-Type: application/json; charset=UTF-8');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -99,6 +99,12 @@ class InspectionController
         if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
             http_response_code(403);
             echo json_encode(['success' => false, 'error' => 'Phiên làm việc không hợp lệ (CSRF). Vui lòng tải lại trang.']);
+            exit;
+        }
+
+        if (!SecurityHelper::checkRateLimit('api_camera_scan', 30, 60)) {
+            http_response_code(429);
+            echo json_encode(['success' => false, 'error' => 'Tần suất quét camera vượt giới hạn cho phép (tối đa 30 lượt/phút).']);
             exit;
         }
 
@@ -187,7 +193,7 @@ class InspectionController
      */
     public function apiCameraLive(): void
     {
-        AuthController::requireAuth();
+        AuthController::requireAuth(true);
         header('Content-Type: application/json; charset=UTF-8');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
@@ -196,16 +202,24 @@ class InspectionController
             exit;
         }
 
-        if (empty($_FILES['surface_image']['tmp_name']) || !is_uploaded_file($_FILES['surface_image']['tmp_name'])) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Thiếu khung hình camera.']);
+        if (!SecurityHelper::checkRateLimit('api_camera_live', 120, 60)) {
+            http_response_code(429);
+            echo json_encode(['success' => false, 'error' => 'Tần suất khung hình vượt giới hạn an toàn.']);
+            exit;
+        }
+
+        $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+        $uploadValidation = SecurityHelper::validateUploadedImage($_FILES['surface_image'] ?? [], $maxUploadBytes);
+        if (!$uploadValidation['valid']) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => $uploadValidation['error']]);
             exit;
         }
 
         $conf = max(0.05, min(0.99, (float)($_POST['confidence_threshold'] ?? 0.45)));
         $clahe = isset($_POST['enhance_contrast']) && $_POST['enhance_contrast'] === '1';
 
-        $tmpImg = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'live_cam_' . bin2hex(random_bytes(4)) . '.jpg';
+        $tmpImg = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'live_cam_' . bin2hex(random_bytes(8)) . '.' . $uploadValidation['ext'];
         if (!move_uploaded_file($_FILES['surface_image']['tmp_name'], $tmpImg)) {
             http_response_code(500);
             echo json_encode(['success' => false, 'error' => 'Không thể đọc khung hình tạm.']);
@@ -525,16 +539,18 @@ class InspectionController
             exit;
         }
 
-        $pendingRows = $this->productModel->getAll('PENDING', '', 10, 0);
+        $pendingRows = $this->productModel->getAll('PENDING', '', 1, 10);
         $publicRoot = __DIR__ . '/../../public/';
+        $storageDir = $publicRoot . 'storage';
         $resultsDir = $publicRoot . 'storage/results/';
         if (!is_dir($resultsDir)) {
-            mkdir($resultsDir, 0775, true);
+            mkdir($resultsDir, 0755, true);
         }
 
         foreach ($pendingRows as $row) {
-            $imgPath = $publicRoot . ltrim((string)($row['original_image'] ?? ''), '/');
-            if (!is_file($imgPath)) {
+            $relStorage = preg_replace('#^storage/#', '', ltrim((string)($row['original_image'] ?? ''), '/')) ?? '';
+            $imgPath = SecurityHelper::resolvePathWithin($storageDir, $relStorage);
+            if ($imgPath === null) {
                 continue;
             }
             $this->runAiAndPersist(
@@ -576,9 +592,9 @@ class InspectionController
             exit;
         }
 
-        $storageRoot = realpath(__DIR__ . '/../../public/storage');
-        $imageAbsPath = realpath(__DIR__ . '/../../public/' . ltrim($inspection['original_image'], '/'));
-        if (!$storageRoot || !$imageAbsPath || !str_starts_with($imageAbsPath, $storageRoot)) {
+        $relStorage = preg_replace('#^storage/#', '', ltrim((string)($inspection['original_image'] ?? ''), '/')) ?? '';
+        $imageAbsPath = SecurityHelper::resolvePathWithin(__DIR__ . '/../../public/storage', $relStorage);
+        if ($imageAbsPath === null) {
             header("Location: index.php?page=inspection_detail&id={$id}&warning=" . urlencode('Đường dẫn tệp ảnh gốc không hợp lệ.'));
             exit;
         }
@@ -650,10 +666,13 @@ class InspectionController
 
             $relativeResultPath = null;
             if (!empty($data['annotated_image_base64'])) {
-                $resultFileName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.jpg';
-                $resultFilePath = $resultsDir . $resultFileName;
-                file_put_contents($resultFilePath, base64_decode($data['annotated_image_base64']));
-                $relativeResultPath = 'storage/results/' . $resultFileName;
+                $decodedBytes = SecurityHelper::decodeValidatedImageBase64((string)$data['annotated_image_base64']);
+                if ($decodedBytes !== null) {
+                    $resultFileName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.jpg';
+                    $resultFilePath = $resultsDir . $resultFileName;
+                    file_put_contents($resultFilePath, $decodedBytes);
+                    $relativeResultPath = 'storage/results/' . $resultFileName;
+                }
             }
 
             $this->productModel->updateAiResult(
@@ -730,8 +749,8 @@ class InspectionController
                 $y2 = max(0, (int)($_POST['bbox_y2'] ?? 0));
                 $area = max(0, ($x2 - $x1) * ($y2 - $y1));
 
-                if ($defectCode === '' || $area <= 0) {
-                    $overrideError = 'Vui lòng khoanh vùng hợp lệ trên ảnh và chọn loại khuyết tật.';
+                if ($defectCode === '' || !preg_match('/^[a-zA-Z0-9_-]{2,40}$/', $defectCode) || $area <= 0) {
+                    $overrideError = 'Vui lòng khoanh vùng hợp lệ trên ảnh và chọn loại khuyết tật hợp lệ.';
                 } else {
                     $pdo = \App\Config\Database::getConnection();
                     $stmt = $pdo->prepare(
@@ -775,6 +794,7 @@ class InspectionController
                     $prevStatus = $inspection['final_status'];
                     $this->productModel->updateFinalStatus($id, $newStatus, (int)$user['id'], $reason);
                     $this->historyModel->log($id, 'LABEL_OVERRIDE', $prevStatus, $newStatus, (int)$user['id'], $reason);
+                    SecurityHelper::logSecurityEvent('LABEL_OVERRIDE', "inspection_id={$id} {$prevStatus}->{$newStatus}");
 
                     $message = "Đã cập nhật trạng thái kiểm định sang: {$newStatus}";
                     $inspection = $this->productModel->getById($id);

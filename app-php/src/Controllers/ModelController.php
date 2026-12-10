@@ -3,15 +3,18 @@
 namespace App\Controllers;
 
 use App\Models\ModelRegistryModel;
+use App\Services\PythonAiClient;
 use App\Services\SecurityHelper;
 
 class ModelController
 {
     private ModelRegistryModel $registryModel;
+    private PythonAiClient $aiClient;
 
     public function __construct()
     {
         $this->registryModel = new ModelRegistryModel();
+        $this->aiClient = new PythonAiClient();
     }
 
     /**
@@ -57,6 +60,7 @@ class ModelController
                             'is_active'              => $isActive,
                             'notes'                  => $notes,
                         ]);
+                        SecurityHelper::logSecurityEvent('MODEL_CREATED', "version={$modelVersion}");
                         $message = "Đã đăng ký phiên bản mô hình mới: {$modelVersion}";
                     } catch (\Throwable $e) {
                         error_log('[ModelController::create] ' . $e->getMessage());
@@ -72,14 +76,15 @@ class ModelController
                     $error = 'Ngưỡng tin cậy mặc định phải nằm trong khoảng 0.05 – 0.99.';
                 } else {
                     $this->registryModel->updateConfig($id, $conf, $isActive);
+                    SecurityHelper::logSecurityEvent('MODEL_CONFIG_UPDATED', "model_id={$id} conf={$conf}");
                     $message = "Đã cập nhật cấu hình cho mô hình #{$id}.";
                 }
             } elseif (isset($_POST['reload_weights_path'])) {
                 $weights = trim((string)$_POST['reload_weights_path']);
-                $client = new \App\Services\PythonAiClient();
-                $res = $client->reloadModel($weights);
+                $res = $this->aiClient->reloadModel($weights);
                 if (!empty($res['success'])) {
                     $clsCount = count($res['defect_classes'] ?? []);
+                    SecurityHelper::logSecurityEvent('MODEL_RELOADED', 'weights=' . basename($weights));
                     $message = "AI Service đã nạp trọng số " . basename($weights) . " ({$clsCount} lớp khuyết tật).";
                 } else {
                     $error = 'Không thể nạp trọng số lên AI Service: ' . ($res['error'] ?? 'FastAPI offline');
@@ -87,6 +92,7 @@ class ModelController
             }
         }
 
+        $csrfToken = SecurityHelper::getCsrfToken();
         $models = $this->registryModel->getAll();
         $verifiedSamples = $this->registryModel->getVerifiedActiveLearningSamples(100);
         $localDatasets = $this->scanLocalDatasets();
@@ -187,14 +193,8 @@ class ModelController
     public function serveDatasetSample(): void
     {
         AuthController::requireAuth();
-        $rel = ltrim(str_replace(['..', '\\'], ['', '/'], (string)($_GET['path'] ?? '')), '/');
-        $datasetsRoot = realpath(__DIR__ . '/../../../data/datasets');
-        if (!$datasetsRoot || $rel === '') {
-            http_response_code(404);
-            exit;
-        }
-        $abs = realpath($datasetsRoot . '/' . $rel);
-        if (!$abs || strpos($abs, $datasetsRoot) !== 0 || !is_file($abs)) {
+        $abs = SecurityHelper::resolvePathWithin(__DIR__ . '/../../../data/datasets', (string)($_GET['path'] ?? ''));
+        if ($abs === null) {
             http_response_code(404);
             exit;
         }
@@ -227,10 +227,14 @@ class ModelController
             exit;
         }
 
-        $rel = ltrim(str_replace(['..', '\\'], ['', '/'], (string)($_POST['sample_path'] ?? '')), '/');
-        $datasetsRoot = realpath(__DIR__ . '/../../../data/datasets');
-        $abs = ($datasetsRoot && $rel !== '') ? realpath($datasetsRoot . '/' . $rel) : false;
-        if (!$abs || strpos($abs, $datasetsRoot) !== 0 || !is_file($abs)) {
+        $abs = SecurityHelper::resolvePathWithin(__DIR__ . '/../../../data/datasets', (string)($_POST['sample_path'] ?? ''));
+        if ($abs === null) {
+            header('Location: index.php?page=models');
+            exit;
+        }
+
+        $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'bmp'], true)) {
             header('Location: index.php?page=models');
             exit;
         }
@@ -238,11 +242,10 @@ class ModelController
         $publicRoot = __DIR__ . '/../../public/';
         $uploadsDir = $publicRoot . 'storage/uploads/';
         $resultsDir = $publicRoot . 'storage/results/';
-        if (!is_dir($uploadsDir)) mkdir($uploadsDir, 0775, true);
-        if (!is_dir($resultsDir)) mkdir($resultsDir, 0775, true);
+        if (!is_dir($uploadsDir)) mkdir($uploadsDir, 0755, true);
+        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
 
-        $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION)) ?: 'jpg';
-        $uniqueName = 'ds_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+        $uniqueName = 'ds_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
         $targetUpload = $uploadsDir . $uniqueName;
         copy($abs, $targetUpload);
 
@@ -259,15 +262,17 @@ class ModelController
         ]);
         $historyModel->log($inspId, 'UPLOAD_IMAGE', null, 'PENDING', (int)$user['id'], 'Quét thử ảnh mẫu từ Dataset Hub');
 
-        $aiClient = new \App\Services\PythonAiClient();
-        $res = $aiClient->inspectImage($targetUpload, $productCode, 0.45, false);
+        $res = $this->aiClient->inspectImage($targetUpload, $productCode, 0.45, false);
         if (!empty($res['success'])) {
             $d = $res['data'] ?? [];
             $relRes = null;
             if (!empty($d['annotated_image_base64'])) {
-                $resName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.jpg';
-                file_put_contents($resultsDir . $resName, base64_decode($d['annotated_image_base64']));
-                $relRes = 'storage/results/' . $resName;
+                $decodedImg = SecurityHelper::decodeValidatedImageBase64((string)$d['annotated_image_base64']);
+                if ($decodedImg !== null) {
+                    $resName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.jpg';
+                    file_put_contents($resultsDir . $resName, $decodedImg);
+                    $relRes = 'storage/results/' . $resName;
+                }
             }
             $aiStatus = $d['status'] ?? 'OK';
             $productModel->updateAiResult(
@@ -396,9 +401,8 @@ class ModelController
             if (!$publicRoot) {
                 continue;
             }
-            $rel = ltrim(str_replace(['..', '\\'], ['', '/'], $item['image_path']), '/');
-            $absImg = realpath($publicRoot . '/' . $rel);
-            if (!$absImg || strpos($absImg, $publicRoot) !== 0 || !is_file($absImg)) {
+            $absImg = SecurityHelper::resolvePathWithin($publicRoot, $item['image_path']);
+            if ($absImg === null) {
                 continue;
             }
 
@@ -475,6 +479,7 @@ class ModelController
                         }
                     }
                 }
+                SecurityHelper::logSecurityEvent('STORAGE_CLEANUP', "deleted_files={$deleted}");
                 $message = "Đã dọn dẹp {$deleted} tệp ảnh mồ côi không còn trong CSDL.";
             }
         }
@@ -511,7 +516,7 @@ class ModelController
      */
     public function triggerAutoRetrain(): void
     {
-        AuthController::requireRole(['admin', 'qc_lead']);
+        AuthController::requireRole(['admin', 'qc_lead'], true);
         header('Content-Type: application/json; charset=utf-8');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -519,7 +524,13 @@ class ModelController
             echo json_encode(['success' => false, 'error' => 'Method Not Allowed']);
             return;
         }
-        AuthController::verifyCsrfToken();
+        AuthController::verifyCsrfToken(true);
+
+        if (!SecurityHelper::checkRateLimit('retrain_start', 5, 300)) {
+            http_response_code(429);
+            echo json_encode(['success' => false, 'error' => 'Thao tác huấn luyện lại được gọi quá nhanh. Vui lòng thử lại sau ít phút.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
 
         $epochs = max(1, min(50, (int)($_POST['epochs'] ?? 5)));
         $autoReload = ($_POST['auto_reload'] ?? '1') === '1';
@@ -563,12 +574,12 @@ class ModelController
         $zip->addFromString('data.yaml', implode("\n", $yamlLines) . "\n");
 
         $added = 0;
-        $uploadsRoot = realpath(__DIR__ . '/../../public');
+        $uploadsRoot = __DIR__ . '/../../public/storage';
         $classCounters = [];
         foreach ($samples as $row) {
-            $relImg = ltrim((string)($row['image_path'] ?? ''), '/');
-            $absImg = $uploadsRoot ? realpath($uploadsRoot . DIRECTORY_SEPARATOR . $relImg) : false;
-            if (!$absImg || !is_file($absImg)) {
+            $relImg = preg_replace('#^storage/#', '', ltrim((string)($row['image_path'] ?? ''), '/')) ?? '';
+            $absImg = SecurityHelper::resolvePathWithin($uploadsRoot, $relImg);
+            if ($absImg === null) {
                 continue;
             }
             $defects = json_decode((string)($row['defects_json'] ?? '[]'), true);
@@ -611,6 +622,7 @@ class ModelController
             return;
         }
 
+        SecurityHelper::logSecurityEvent('RETRAIN_TRIGGERED', "samples={$added} epochs={$epochs}");
         $res = $this->aiClient->startRetrain($zipPath, $epochs, $autoReload);
         @unlink($zipPath);
         echo json_encode($res);
@@ -688,12 +700,12 @@ class ModelController
         }
 
         $zip->addFromString('data.yaml', "path: .\ntrain: images/train\nval: images/val\nnames:\n  0: crazing\n  1: inclusion\n  2: patches\n  3: pitted_surface\n  4: rolled_in_scale\n  5: scratches\n  6: crease\n  7: crescent_gap\n  8: inclusion_gc10\n  9: oil_spot\n  10: punching\n  11: rolled_pit\n  12: silk_spot\n  13: waist_folding\n  14: water_spot\n");
-        $uploadsRoot = realpath(__DIR__ . '/../../public');
+        $uploadsRoot = __DIR__ . '/../../public/storage';
         $added = 0;
         foreach ($samples as $idx => $row) {
-            $relImg = ltrim((string)($row['image_path'] ?? ''), '/');
-            $absImg = $uploadsRoot ? realpath($uploadsRoot . DIRECTORY_SEPARATOR . $relImg) : false;
-            if (!$absImg || !is_file($absImg)) {
+            $relImg = preg_replace('#^storage/#', '', ltrim((string)($row['image_path'] ?? ''), '/')) ?? '';
+            $absImg = SecurityHelper::resolvePathWithin($uploadsRoot, $relImg);
+            if ($absImg === null) {
                 continue;
             }
             $split = ($idx % 5 === 0) ? 'val' : 'train';

@@ -12,8 +12,9 @@ database/
 *.db
 *.dump
 
-# PHP Composer & Vendor
+# PHP Composer, Vendor & Private Security State
 app-php/vendor/
+app-php/storage/
 *.log
 
 # Ảnh người dùng tải lên tạm thời (giữ lại .gitkeep và ảnh mẫu)

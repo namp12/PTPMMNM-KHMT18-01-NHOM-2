@@ -3,6 +3,7 @@ $pageTitle = 'Mô hình AI & Active Learning';
 ob_start();
 $models = $models ?? [];
 $verifiedSamples = $verifiedSamples ?? [];
+$csrfToken = $csrfToken ?? \App\Services\SecurityHelper::getCsrfToken();
 ?>
 
 <div x-data="{ showAddModel: false }">

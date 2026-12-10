@@ -1,4 +1,5 @@
 import base64
+import struct
 import numpy as np
 from typing import Tuple, Optional
 
@@ -7,13 +8,89 @@ try:
 except ImportError:
     cv2 = None
 
+from app.config import config
+
+
+def extract_image_dimensions(image_bytes: bytes) -> Optional[Tuple[int, int]]:
+    """Đọc nhanh kích thước (width, height) từ header PNG/BMP/JPEG trước khi giải mã toàn bộ."""
+    n = len(image_bytes)
+    if n < 16:
+        return None
+
+    # PNG: 8-byte signature + 4-byte length + b'IHDR' + width(4B) + height(4B)
+    if n >= 24 and image_bytes[:8] == b"\x89PNG\r\n\x1a\n" and image_bytes[12:16] == b"IHDR":
+        w, h = struct.unpack("!II", image_bytes[16:24])
+        return int(w), int(h)
+
+    # BMP: b'BM' + DIB header at offset 14
+    if image_bytes[:2] == b"BM" and n >= 26:
+        dib_size = struct.unpack("<I", image_bytes[14:18])[0]
+        if dib_size >= 12:
+            if dib_size == 12:
+                w, h = struct.unpack("<HH", image_bytes[18:22])
+            else:
+                w, h = struct.unpack("<ii", image_bytes[18:26])
+            return abs(int(w)), abs(int(h))
+
+    # JPEG: quét các marker SOF
+    if image_bytes[:2] == b"\xff\xd8":
+        idx = 2
+        sof_markers = {
+            0xC0, 0xC1, 0xC2, 0xC3,
+            0xC5, 0xC6, 0xC7,
+            0xC9, 0xCA, 0xCB,
+            0xCD, 0xCE, 0xCF,
+        }
+        while idx + 4 < n:
+            if image_bytes[idx] != 0xFF:
+                idx += 1
+                continue
+            while idx < n and image_bytes[idx] == 0xFF:
+                idx += 1
+            if idx >= n:
+                break
+            marker = image_bytes[idx]
+            idx += 1
+            if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
+                continue
+            if idx + 2 > n:
+                break
+            seg_len = struct.unpack("!H", image_bytes[idx:idx + 2])[0]
+            if seg_len < 2 or idx + seg_len > n:
+                break
+            if marker in sof_markers and idx + 7 <= n:
+                h, w = struct.unpack("!HH", image_bytes[idx + 3:idx + 7])
+                return int(w), int(h)
+            idx += seg_len
+
+    return None
+
+
+def is_within_pixel_limit(image_bytes: bytes, max_pixels: Optional[int] = None) -> bool:
+    """Kiểm tra ảnh không vượt ngưỡng điểm ảnh tối đa (chống Decompression Bomb / OOM)."""
+    limit = max_pixels if max_pixels is not None else config.MAX_IMAGE_PIXELS
+    dims = extract_image_dimensions(image_bytes)
+    if dims is None:
+        return True
+    w, h = dims
+    return w > 0 and h > 0 and (w * h) <= limit
+
+
 def decode_image_bytes(image_bytes: bytes) -> Optional[np.ndarray]:
-    """Chuyển đổi mảng bytes thô thành ảnh numpy BGR (OpenCV format)."""
-    if cv2 is None:
+    """Chuyển đổi mảng bytes thô thành ảnh numpy BGR (OpenCV format) có kiểm soát Pixel Bomb."""
+    if cv2 is None or not image_bytes:
+        return None
+    if not is_within_pixel_limit(image_bytes):
         return None
     nparr = np.frombuffer(image_bytes, np.uint8)
     image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    if image is None:
+        return None
+    h, w = image.shape[:2]
+    if h <= 0 or w <= 0 or (h * w) > config.MAX_IMAGE_PIXELS:
+        return None
     return image
+
 
 def decode_base64_image(base64_str: str) -> Optional[np.ndarray]:
     """Giải mã chuỗi Base64 thành ảnh numpy BGR."""
@@ -27,6 +104,7 @@ def decode_base64_image(base64_str: str) -> Optional[np.ndarray]:
         return None
     return decode_image_bytes(image_bytes)
 
+
 def encode_image_to_bytes(image: np.ndarray, format: str = ".jpg") -> bytes:
     """Mã hóa ảnh numpy thành bytes JPEG hoặc PNG."""
     if cv2 is None:
@@ -36,10 +114,12 @@ def encode_image_to_bytes(image: np.ndarray, format: str = ".jpg") -> bytes:
         raise ValueError("Failed to encode image")
     return buffer.tobytes()
 
+
 def encode_image_to_base64(image: np.ndarray) -> str:
     """Mã hóa ảnh numpy thành chuỗi Base64 JPEG."""
     img_bytes = encode_image_to_bytes(image, ".jpg")
     return base64.b64encode(img_bytes).decode("utf-8")
+
 
 def enhance_contrast_clahe(image: np.ndarray) -> np.ndarray:
     """Tăng cường độ tương phản cục bộ bằng CLAHE để phát hiện vết nứt/xước rõ hơn."""

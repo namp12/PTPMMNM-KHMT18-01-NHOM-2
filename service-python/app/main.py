@@ -29,7 +29,10 @@ logger = logging.getLogger("api")
 app = FastAPI(
     title=config.APP_NAME,
     version=config.APP_VERSION,
-    description="Microservice AI phát hiện và phân loại khuyết tật bề mặt sản phẩm công nghiệp (Đề 23)."
+    description="Microservice AI phát hiện và phân loại khuyết tật bề mặt sản phẩm công nghiệp (Đề 23).",
+    docs_url="/docs" if config.ENABLE_SWAGGER_DOCS else None,
+    redoc_url="/redoc" if config.ENABLE_SWAGGER_DOCS else None,
+    openapi_url="/openapi.json" if config.ENABLE_SWAGGER_DOCS else None,
 )
 
 app.add_middleware(
@@ -40,12 +43,58 @@ app.add_middleware(
     allow_headers=["Content-Type", "Accept", "X-API-Key"],
 )
 
+_rate_limit_lock = threading.Lock()
+_rate_limit_buckets: dict[str, deque] = {}
+
+
+def _check_ip_rate_limit(client_ip: str, limit_per_min: int) -> bool:
+    """Giới hạn tần suất theo IP (Sliding Window 60s) chống ngập lụt yêu cầu suy luận."""
+    if limit_per_min <= 0:
+        return True
+    now = time.monotonic()
+    cutoff = now - 60.0
+    with _rate_limit_lock:
+        if len(_rate_limit_buckets) > 2048:
+            stale_ips = [ip for ip, dq in _rate_limit_buckets.items() if not dq or dq[-1] <= cutoff]
+            for ip in stale_ips:
+                _rate_limit_buckets.pop(ip, None)
+        bucket = _rate_limit_buckets.setdefault(client_ip, deque())
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit_per_min:
+            return False
+        bucket.append(now)
+        return True
+
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
+    path = request.url.path
+    if path not in ("/", "/health") and config.RATE_LIMIT_PER_MINUTE > 0:
+        client_ip = request.client.host if request.client else "unknown"
+        if not _check_ip_rate_limit(client_ip, config.RATE_LIMIT_PER_MINUTE):
+            return JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={
+                    "success": False,
+                    "error_code": "RATE_LIMITED",
+                    "field": "client",
+                    "detail": "Vượt quá giới hạn tần suất gọi API. Vui lòng thử lại sau ít giây.",
+                },
+                headers={
+                    "Retry-After": "60",
+                    "X-Content-Type-Options": "nosniff",
+                    "X-Frame-Options": "DENY",
+                    "Cache-Control": "no-store",
+                },
+            )
+
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -138,18 +187,18 @@ def _error_response(http_status: int, error_code: str, field: str, message: str)
 @app.get("/", response_model=HealthResponse)
 @app.get("/health", response_model=HealthResponse)
 def health_check():
-    """Kiểm tra trạng thái hoạt động của microservice và mô hình."""
+    """Kiểm tra trạng thái hoạt động của microservice và mô hình (ẩn đường dẫn tuyệt đối máy chủ)."""
     return HealthResponse(
         status="healthy",
         app_name=config.APP_NAME,
         version=config.APP_VERSION,
         model_loaded=detector.is_real_yolo,
-        model_path=detector.model_path,
+        model_path=os.path.basename(detector.model_path),
         defect_classes=detector.classes
     )
 
 
-@app.get("/v1/stats")
+@app.get("/v1/stats", dependencies=[Depends(verify_api_key)])
 def get_ai_stats():
     """Thống kê hiệu năng suy luận AI theo thời gian thực."""
     with _telemetry_lock:
@@ -158,7 +207,7 @@ def get_ai_stats():
         total_defects = AI_STATS["total_defects"]
         class_counts = dict(AI_STATS["class_counts"])
     return {
-        "active_model": detector.model_path,
+        "active_model": os.path.basename(detector.model_path),
         "model_loaded": detector.is_real_yolo,
         "total_requests": total_req,
         "total_defects": total_defects,
@@ -428,7 +477,7 @@ def reload_model(model_path: str = Form(...)):
     return {
         "success": True,
         "model_loaded": detector.is_real_yolo,
-        "model_path": detector.model_path,
+        "model_path": os.path.basename(detector.model_path),
         "defect_classes": detector.classes,
     }
 
@@ -547,16 +596,63 @@ RETRAIN_STATE = {
 _retrain_lock = threading.Lock()
 
 
+ALLOWED_DATASET_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".txt", ".yaml", ".yml"}
+
+
 def _safe_extract_zip(zip_path: str, extract_dir: str) -> None:
-    """Giải nén tệp zip an toàn, ngăn chặn tấn công Zip Slip."""
+    """Giải nén tệp zip an toàn: chặn Zip Slip, Zip Bomb, symlink và tệp thực thi lạ."""
     base_dir = os.path.realpath(extract_dir)
     os.makedirs(base_dir, exist_ok=True)
+    total_uncompressed = 0
+    file_count = 0
+
     with zipfile.ZipFile(zip_path, "r") as zf:
-        for member in zf.infolist():
-            target_path = os.path.realpath(os.path.join(base_dir, member.filename))
-            if os.path.commonpath([base_dir, target_path]) != base_dir:
+        infos = zf.infolist()
+        if len(infos) > config.MAX_RETRAIN_FILES:
+            raise ValueError(f"Gói dataset chứa quá nhiều tệp (tối đa {config.MAX_RETRAIN_FILES}).")
+
+        for member in infos:
+            raw_name = member.filename.replace("\\", "/")
+            if "\x00" in raw_name or raw_name.startswith("/") or ".." in raw_name.split("/"):
                 raise ValueError(f"Đường dẫn không hợp lệ trong gói zip: {member.filename}")
-        zf.extractall(base_dir)
+
+            # Chặn symbolic link trong gói nén Unix
+            unix_mode = (member.external_attr >> 16) & 0o170000
+            if unix_mode == 0o120000:
+                raise ValueError(f"Không cho phép symbolic link trong gói dataset: {member.filename}")
+
+            target_path = os.path.realpath(os.path.join(base_dir, raw_name))
+            if os.path.commonpath([base_dir, target_path]) != base_dir:
+                raise ValueError(f"Đường dẫn vượt ngoài thư mục giải nén: {member.filename}")
+
+            if member.is_dir():
+                continue
+
+            ext = os.path.splitext(raw_name)[1].lower()
+            if ext not in ALLOWED_DATASET_EXTENSIONS:
+                raise ValueError(f"Định dạng tệp không được phép trong gói dataset: {ext or raw_name}")
+
+            file_count += 1
+            total_uncompressed += max(0, int(member.file_size))
+            if total_uncompressed > config.MAX_RETRAIN_UNZIP_BYTES:
+                raise ValueError("Tổng dung lượng giải nén vượt quá giới hạn an toàn (Zip Bomb Guard).")
+
+        total_written = 0
+        for member in infos:
+            if member.is_dir():
+                continue
+            raw_name = member.filename.replace("\\", "/")
+            target_path = os.path.realpath(os.path.join(base_dir, raw_name))
+            os.makedirs(os.path.dirname(target_path), exist_ok=True)
+            with zf.open(member, "r") as src, open(target_path, "wb") as dst:
+                while True:
+                    chunk = src.read(65536)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > config.MAX_RETRAIN_UNZIP_BYTES:
+                        raise ValueError("Tệp giải nén vượt quá dung lượng khai báo (Zip Bomb Guard).")
+                    dst.write(chunk)
 
 
 def _run_retrain_worker(
@@ -629,7 +725,7 @@ def _run_retrain_worker(
                 "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "progress_pct": 100,
                 "message": "Huấn luyện hoàn tất!" + (" Đã nạp nóng mô hình mới." if (dest_pt and should_reload) else guard_note),
-                "new_model_path": dest_pt,
+                "new_model_path": os.path.basename(dest_pt) if dest_pt else None,
                 "metrics": metrics,
             })
     except Exception as exc:
@@ -661,6 +757,17 @@ async def start_retrain(
     epochs = max(1, min(100, int(epochs)))
     imgsz = max(320, min(1280, int(imgsz)))
 
+    raw_zip = await dataset_zip.read(config.MAX_RETRAIN_ZIP_BYTES + 1)
+    if len(raw_zip) == 0:
+        return _error_response(status.HTTP_400_BAD_REQUEST, "EMPTY_ZIP", "dataset_zip", "Tệp dataset.zip rỗng.")
+    if len(raw_zip) > config.MAX_RETRAIN_ZIP_BYTES:
+        return _error_response(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            "ZIP_TOO_LARGE",
+            "dataset_zip",
+            f"Gói dataset vượt quá giới hạn ({config.MAX_RETRAIN_ZIP_BYTES // (1024 * 1024)} MB).",
+        )
+
     work_dir = os.path.abspath(os.path.join("train", "active_learning_run"))
     if os.path.isdir(work_dir):
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -668,7 +775,7 @@ async def start_retrain(
 
     zip_path = os.path.join(work_dir, "dataset.zip")
     with open(zip_path, "wb") as f:
-        f.write(await dataset_zip.read())
+        f.write(raw_zip)
 
     extract_dir = os.path.join(work_dir, "dataset")
     try:

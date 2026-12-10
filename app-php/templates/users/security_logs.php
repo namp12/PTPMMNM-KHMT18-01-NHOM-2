@@ -27,7 +27,10 @@ $eventFilter = (string)($eventFilter ?? '');
             <a href="index.php?page=security_logs" class="qc-filter-pill <?= $eventFilter === '' ? 'active' : '' ?>">Tất cả</a>
             <a href="index.php?page=security_logs&event=LOGIN_SUCCESS" class="qc-filter-pill <?= $eventFilter === 'LOGIN_SUCCESS' ? 'active' : '' ?>">LOGIN_SUCCESS</a>
             <a href="index.php?page=security_logs&event=LOGIN_FAILED" class="qc-filter-pill <?= $eventFilter === 'LOGIN_FAILED' ? 'active' : '' ?>">LOGIN_FAILED</a>
+            <a href="index.php?page=security_logs&event=LOGIN_LOCKED" class="qc-filter-pill <?= $eventFilter === 'LOGIN_LOCKED' ? 'active' : '' ?>">LOGIN_LOCKED</a>
             <a href="index.php?page=security_logs&event=RBAC_DENIED" class="qc-filter-pill <?= $eventFilter === 'RBAC_DENIED' ? 'active' : '' ?>">RBAC_DENIED</a>
+            <a href="index.php?page=security_logs&event=CSRF_FAILED" class="qc-filter-pill <?= $eventFilter === 'CSRF_FAILED' ? 'active' : '' ?>">CSRF_FAILED</a>
+            <a href="index.php?page=security_logs&event=RATE_LIMITED" class="qc-filter-pill <?= $eventFilter === 'RATE_LIMITED' ? 'active' : '' ?>">RATE_LIMITED</a>
             <a href="index.php?page=security_logs&event=PASSWORD_CHANGED" class="qc-filter-pill <?= $eventFilter === 'PASSWORD_CHANGED' ? 'active' : '' ?>">PASSWORD_CHANGED</a>
         </div>
     </div>
