@@ -1,7 +1,7 @@
 import os
 import logging
 import threading
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 try:
@@ -14,14 +14,43 @@ from app.schemas import BoundingBox, DefectItem
 
 logger = logging.getLogger("detector")
 
-# Bảng màu BGR trực quan theo nhóm lỗi công nghiệp
+# Bảng màu BGR trực quan cho toàn bộ 15 lớp khuyết tật công nghiệp (NEU-DET + GC10-DET)
 DEFECT_COLORS_BGR = {
     "crazing": (45, 45, 235),          # Đỏ đậm
     "scratches": (60, 20, 220),        # Đỏ tươi
     "pitted_surface": (0, 125, 255),   # Cam đậm
     "inclusion": (0, 165, 255),        # Cam vàng
+    "inclusion_gc10": (0, 180, 240),   # Vàng hổ phách
     "patches": (200, 130, 30),         # Xanh dương
     "rolled-in_scale": (180, 60, 170), # Tím
+    "rolled_in_scale": (180, 60, 170), # Tím (alias)
+    "crease": (140, 190, 20),          # Xanh lục vàng
+    "crescent_gap": (50, 50, 250),     # Đỏ cảnh báo
+    "oil_spot": (30, 170, 120),        # Xanh rêu
+    "punching": (90, 30, 240),         # Hồng đậm
+    "punching_hole": (90, 30, 240),    # Hồng đậm (alias)
+    "rolled_pit": (0, 105, 235),       # Cam đỏ
+    "silk_spot": (210, 165, 40),       # Xanh lam sáng
+    "waist_folding": (160, 90, 210),   # Tím hồng
+    "water_spot": (225, 185, 50),      # Xanh ngọc
+    "welding_line": (40, 140, 255),    # Cam sáng
+}
+
+# Hệ số nhạy thích ứng theo độ khó từng lớp (giúp bắt các lỗi vi mô như crazing, rolled_pit)
+CLASS_SENSITIVITY_MULTIPLIERS: Dict[str, float] = {
+    "crazing": 0.78,
+    "rolled_pit": 0.76,
+    "silk_spot": 0.82,
+    "crease": 0.85,
+    "rolled-in_scale": 0.88,
+    "rolled_in_scale": 0.88,
+}
+
+# Đồng nhất tên lớp khi chạy Ensemble đa mô hình (best.pt + best_gc10.pt)
+ENSEMBLE_CLASS_ALIASES: Dict[str, str] = {
+    "rolled_in_scale": "rolled-in_scale",
+    "punching": "punching_hole",
+    "inclusion_gc10": "inclusion",
 }
 
 
@@ -31,17 +60,35 @@ class SurfaceDefectDetector:
         self.classes = list(config.DEFECT_CLASSES)
         self.yolo_model = None
         self.is_real_yolo = False
+        self.device = "cpu"
         self._lock = threading.RLock()
         self._initialize_model()
 
+    @staticmethod
+    def _detect_compute_device() -> str:
+        try:
+            import torch
+            if torch.cuda.is_available():
+                return "cuda:0"
+            if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+                return "mps"
+        except Exception:
+            pass
+        return "cpu"
+
     def _initialize_model(self):
-        """Khởi tạo mô hình YOLOv8 hoặc fallback chế độ baseline/heuristic."""
+        """Khởi tạo mô hình YOLOv8 (tự động chọn GPU/CPU & warmup) hoặc fallback chế độ OpenCV đa đặc trưng."""
         with self._lock:
             if os.path.exists(self.model_path):
                 try:
                     from ultralytics import YOLO
+                    self.device = self._detect_compute_device()
                     model = YOLO(self.model_path)
-                    # Tự động đồng bộ tên lớp từ trọng số best.pt nếu model có khai báo
+                    try:
+                        model.to(self.device)
+                    except Exception:
+                        self.device = "cpu"
+
                     model_names = getattr(model, "names", None)
                     classes = list(config.DEFECT_CLASSES)
                     if isinstance(model_names, dict) and model_names:
@@ -49,18 +96,26 @@ class SurfaceDefectDetector:
                     elif isinstance(model_names, list) and model_names:
                         classes = [str(x) for x in model_names]
 
+                    # Warmup tensor giả để triệt tiêu độ trễ cold-start ở request đầu tiên
+                    try:
+                        dummy = np.zeros((320, 320, 3), dtype=np.uint8)
+                        model(dummy, conf=0.5, iou=0.5, imgsz=320, verbose=False)
+                    except Exception:
+                        pass
+
                     self.yolo_model = model
                     self.classes = classes
                     self.is_real_yolo = True
-                    logger.info(f"Loaded YOLO model from {self.model_path} with classes: {self.classes}")
+                    logger.info(f"Loaded YOLO model from {self.model_path} on {self.device} with classes: {self.classes}")
                     return
                 except Exception as e:
                     logger.warning(f"Could not load YOLO model from {self.model_path}: {e}")
 
-            logger.info(f"Model file {self.model_path} not found or Ultralytics unavailable. Using OpenCV baseline heuristic.")
+            logger.info(f"Model file {self.model_path} not found or Ultralytics unavailable. Using OpenCV multi-feature baseline.")
             self.yolo_model = None
             self.classes = list(config.DEFECT_CLASSES)
             self.is_real_yolo = False
+            self.device = "cpu"
 
     def reload(self, model_path: str) -> bool:
         """Nạp nóng trọng số YOLOv8 mới một cách an toàn luồng (thread-safe)."""
@@ -69,22 +124,30 @@ class SurfaceDefectDetector:
             self._initialize_model()
             return self.is_real_yolo
 
-    def detect(self, image: np.ndarray, conf_threshold: float = None) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
+    def detect(
+        self,
+        image: np.ndarray,
+        conf_threshold: float = None,
+        use_tta: bool = False,
+    ) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
         """
-        Nhận diện khuyết tật trên ảnh bề mặt.
+        Nhận diện khuyết tật trên ảnh bề mặt (hỗ trợ Test-Time Augmentation khi bật use_tta=True).
         Trả về danh sách DefectItem và ảnh đã vẽ bounding box.
         """
         if image is None:
             return [], None
 
         threshold = conf_threshold if conf_threshold is not None else config.CONFIDENCE_THRESHOLD
-        annotated_image = image.copy()
-
         with self._lock:
             is_yolo = self.is_real_yolo and self.yolo_model is not None
 
         if is_yolo:
+            if use_tta:
+                return self.detect_tta(image, conf_threshold=threshold)
+            annotated_image = image.copy()
             return self._detect_yolo(image, threshold, annotated_image)
+
+        annotated_image = image.copy()
         return self._detect_baseline_heuristic(image, threshold, annotated_image)
 
     @staticmethod
@@ -98,8 +161,25 @@ class SurfaceDefectDetector:
         area_b = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
         return inter / float(area_a + area_b - inter)
 
-    def _nms_defects(self, defects: List[DefectItem], iou_thresh: float = 0.45) -> List[DefectItem]:
-        """Class-aware Non-Maximum Suppression sử dụng NumPy vector hóa theo từng nhóm lỗi."""
+    @staticmethod
+    def _ios(a: BoundingBox, b: BoundingBox) -> float:
+        """Intersection-over-Smaller-Area (IOS): phát hiện mảnh box con nằm gọn trong box lớn ở biên tile."""
+        ix1, iy1 = max(a.x1, b.x1), max(a.y1, b.y1)
+        ix2, iy2 = min(a.x2, b.x2), min(a.y2, b.y2)
+        inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+        if inter == 0:
+            return 0.0
+        area_a = max(1, (a.x2 - a.x1) * (a.y2 - a.y1))
+        area_b = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
+        return inter / float(min(area_a, area_b))
+
+    def _nms_defects(
+        self,
+        defects: List[DefectItem],
+        iou_thresh: float = 0.45,
+        ios_thresh: float = 0.88,
+    ) -> List[DefectItem]:
+        """Class-aware Vectorized NMS kết hợp triệt tiêu box lồng nhau (IOS containment)."""
         if len(defects) <= 1:
             return list(defects)
 
@@ -137,10 +217,255 @@ class SurfaceDefectDetector:
 
                 inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
                 iou = inter / (areas[i] + areas[rest] - inter + 1e-6)
-                order = rest[iou < iou_thresh]
+                ios = inter / (np.minimum(areas[i], areas[rest]) + 1e-6)
+                order = rest[(iou < iou_thresh) & (ios < ios_thresh)]
 
         kept.sort(key=lambda d: d.confidence, reverse=True)
         return kept
+
+    def _wbf_defects(
+        self,
+        defects: List[DefectItem],
+        iou_thresh: float = 0.45,
+        ios_thresh: float = 0.82,
+        consensus_boost: float = 0.025,
+    ) -> List[DefectItem]:
+        """
+        Weighted Box Fusion (WBF) + Containment Merging cho TTA, Hybrid SAHI và Multi-Model Ensemble:
+        Hợp nhất tọa độ theo trọng số độ tin cậy thay vì chỉ vứt bỏ box lân cận như NMS cứng.
+        """
+        if len(defects) <= 1:
+            return list(defects)
+
+        grouped: Dict[str, List[DefectItem]] = {}
+        for d in defects:
+            grouped.setdefault(d.defect_type, []).append(d)
+
+        fused_all: List[DefectItem] = []
+        for cls_name, items in grouped.items():
+            ordered = sorted(items, key=lambda d: d.confidence, reverse=True)
+            clusters: List[List[DefectItem]] = []
+            anchors: List[BoundingBox] = []
+
+            for cand in ordered:
+                matched_idx = -1
+                best_score = -1.0
+                for idx, anchor in enumerate(anchors):
+                    iou_val = self._iou(cand.bbox if hasattr(cand, "bbox") else cand.box, anchor)
+                    ios_val = self._ios(cand.box, anchor)
+                    if iou_val >= iou_thresh or ios_val >= ios_thresh:
+                        score = max(iou_val, ios_val * 0.9)
+                        if score > best_score:
+                            best_score = score
+                            matched_idx = idx
+
+                if matched_idx == -1:
+                    clusters.append([cand])
+                    anchors.append(BoundingBox(x1=cand.box.x1, y1=cand.box.y1, x2=cand.box.x2, y2=cand.box.y2))
+                else:
+                    clusters[matched_idx].append(cand)
+                    cluster = clusters[matched_idx]
+                    weights = np.array([max(1e-3, c.confidence) for c in cluster], dtype=np.float64)
+                    w_sum = float(np.sum(weights))
+                    wx1 = int(round(sum(w * c.box.x1 for w, c in zip(weights, cluster)) / w_sum))
+                    wy1 = int(round(sum(w * c.box.y1 for w, c in zip(weights, cluster)) / w_sum))
+                    wx2 = int(round(sum(w * c.box.x2 for w, c in zip(weights, cluster)) / w_sum))
+                    wy2 = int(round(sum(w * c.box.y2 for w, c in zip(weights, cluster)) / w_sum))
+                    # Nếu có mảnh cắt ở biên tile (IOS cao), mở rộng nhẹ về bao biên hợp nhất
+                    if self._ios(cand.box, anchors[matched_idx]) >= ios_thresh:
+                        wx1 = min(wx1, cand.box.x1, anchors[matched_idx].x1)
+                        wy1 = min(wy1, cand.box.y1, anchors[matched_idx].y1)
+                        wx2 = max(wx2, cand.box.x2, anchors[matched_idx].x2)
+                        wy2 = max(wy2, cand.box.y2, anchors[matched_idx].y2)
+                    anchors[matched_idx] = BoundingBox(x1=wx1, y1=wy1, x2=max(wx1 + 1, wx2), y2=max(wy1 + 1, wy2))
+
+            for cluster, anchor in zip(clusters, anchors):
+                top_conf = max(c.confidence for c in cluster)
+                boost = consensus_boost * min(3, len(cluster) - 1) if len(cluster) > 1 else 0.0
+                final_conf = round(min(0.99, top_conf + boost), 4)
+                fused_all.append(
+                    DefectItem(
+                        defect_type=cls_name,
+                        confidence=final_conf,
+                        box=anchor,
+                    )
+                )
+
+        fused_all.sort(key=lambda d: d.confidence, reverse=True)
+        return fused_all
+
+    @staticmethod
+    def _is_specular_glare_artifact(image: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> bool:
+        """
+        Phát hiện đốm lóa đèn xưởng phản chiếu gương (Specular Glare) trên tấm nhôm/thép nhẵn:
+        Độ chói cực cao (V > 246), bão hòa màu gần bằng 0 (S < 14) và bên trong phẳng không có vân nứt.
+        """
+        if cv2 is None or image is None or image.ndim != 3:
+            return False
+        roi = image[y1:y2, x1:x2]
+        if roi.size == 0 or roi.shape[0] < 6 or roi.shape[1] < 6:
+            return False
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        mean_s = float(np.mean(hsv[:, :, 1]))
+        mean_v = float(np.mean(hsv[:, :, 2]))
+        if mean_v < 246.0 or mean_s > 14.0:
+            return False
+        gray_roi = hsv[:, :, 2].astype(np.float32)
+        gx = cv2.Sobel(gray_roi, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(gray_roi, cv2.CV_32F, 0, 1, ksize=3)
+        internal_grad = float(np.mean(cv2.magnitude(gx, gy)))
+        return internal_grad < 18.0
+
+    def _effective_class_threshold(self, class_name: str, base_threshold: float) -> float:
+        mult = CLASS_SENSITIVITY_MULTIPLIERS.get(class_name, 1.0)
+        return max(0.05, round(base_threshold * mult, 4))
+
+    def _extract_yolo_boxes(
+        self,
+        result_obj,
+        classes_snapshot: List[str],
+        base_threshold: float,
+        img_w: int,
+        img_h: int,
+        offset_x: int = 0,
+        offset_y: int = 0,
+        source_image: Optional[np.ndarray] = None,
+    ) -> List[DefectItem]:
+        boxes = getattr(result_obj, "boxes", None)
+        if boxes is None:
+            return []
+
+        extracted: List[DefectItem] = []
+        for box in boxes:
+            bx1, by1, bx2, by2 = map(int, box.xyxy[0].tolist())
+            gx1 = max(0, min(img_w, bx1 + offset_x))
+            gy1 = max(0, min(img_h, by1 + offset_y))
+            gx2 = max(0, min(img_w, bx2 + offset_x))
+            gy2 = max(0, min(img_h, by2 + offset_y))
+            if gx2 <= gx1 or gy2 <= gy1:
+                continue
+
+            conf = float(box.conf[0].item())
+            cls_idx = int(box.cls[0].item())
+            class_name = classes_snapshot[cls_idx] if cls_idx < len(classes_snapshot) else f"defect_{cls_idx}"
+
+            # Giảm trọng số nếu vùng dự đoán chỉ là vệt lóa đèn phản chiếu gương
+            if source_image is not None and class_name in ("inclusion", "patches", "oil_spot", "water_spot"):
+                if self._is_specular_glare_artifact(source_image, gx1, gy1, gx2, gy2):
+                    conf *= 0.62
+
+            if conf < self._effective_class_threshold(class_name, base_threshold):
+                continue
+
+            extracted.append(
+                DefectItem(
+                    defect_type=class_name,
+                    confidence=round(conf, 4),
+                    box=BoundingBox(x1=gx1, y1=gy1, x2=gx2, y2=gy2),
+                )
+            )
+        return extracted
+
+    def detect_tta(
+        self,
+        image: np.ndarray,
+        conf_threshold: float = None,
+    ) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
+        """
+        Test-Time Augmentation (TTA): Suy luận batch trên 3 góc nhìn bất biến hướng [Gốc, Lật ngang, Lật dọc]
+        và hợp nhất tọa độ bằng Weighted Box Fusion (WBF) để tăng Recall cho vết nứt mảnh.
+        """
+        if image is None:
+            return [], None
+
+        threshold = conf_threshold if conf_threshold is not None else config.CONFIDENCE_THRESHOLD
+        with self._lock:
+            is_yolo = self.is_real_yolo and self.yolo_model is not None
+
+        if not is_yolo:
+            return self.detect(image, conf_threshold=threshold, use_tta=False)
+
+        h, w = image.shape[:2]
+        img_hflip = np.fliplr(image) if cv2 is None else cv2.flip(image, 1)
+        img_vflip = np.flipud(image) if cv2 is None else cv2.flip(image, 0)
+        query_conf = max(0.08, round(threshold * 0.75, 4))
+
+        with self._lock:
+            results = self.yolo_model(
+                [image, img_hflip, img_vflip],
+                conf=query_conf,
+                iou=config.IOU_THRESHOLD,
+                imgsz=config.IMAGE_SIZE,
+                verbose=False,
+            )
+            classes_snapshot = list(self.classes)
+
+        candidates: List[DefectItem] = []
+        if len(results) >= 1:
+            candidates.extend(self._extract_yolo_boxes(results[0], classes_snapshot, threshold, w, h, source_image=image))
+        if len(results) >= 2:
+            for d in self._extract_yolo_boxes(results[1], classes_snapshot, threshold, w, h):
+                nx1, nx2 = max(0, w - d.box.x2), min(w, w - d.box.x1)
+                if nx2 > nx1:
+                    candidates.append(
+                        DefectItem(
+                            defect_type=d.defect_type,
+                            confidence=d.confidence,
+                            box=BoundingBox(x1=nx1, y1=d.box.y1, x2=nx2, y2=d.box.y2),
+                        )
+                    )
+        if len(results) >= 3:
+            for d in self._extract_yolo_boxes(results[2], classes_snapshot, threshold, w, h):
+                ny1, ny2 = max(0, h - d.box.y2), min(h, h - d.box.y1)
+                if ny2 > ny1:
+                    candidates.append(
+                        DefectItem(
+                            defect_type=d.defect_type,
+                            confidence=d.confidence,
+                            box=BoundingBox(x1=d.box.x1, y1=ny1, x2=d.box.x2, y2=ny2),
+                        )
+                    )
+
+        merged = self._wbf_defects(candidates, iou_thresh=config.IOU_THRESHOLD, consensus_boost=0.025)
+        annotated = image.copy()
+        for d in merged:
+            self._draw_defect_box(annotated, d)
+        return merged, annotated
+
+    def detect_ensemble(
+        self,
+        image: np.ndarray,
+        peer_detectors: Sequence["SurfaceDefectDetector"],
+        conf_threshold: float = None,
+    ) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
+        """
+        Multi-Model Ensemble (ví dụ kết hợp best.pt 15 lớp + best_gc10.pt 10 lớp):
+        Đồng nhất tên lớp khuyết tật và hợp nhất hộp giới hạn bằng Weighted Box Fusion.
+        """
+        if image is None:
+            return [], None
+
+        threshold = conf_threshold if conf_threshold is not None else config.CONFIDENCE_THRESHOLD
+        models = [self] + [d for d in peer_detectors if d is not None and d is not self]
+        pooled: List[DefectItem] = []
+
+        for det in models:
+            items, _ = det.detect(image, conf_threshold=threshold, use_tta=False)
+            for item in items:
+                canonical_cls = ENSEMBLE_CLASS_ALIASES.get(item.defect_type, item.defect_type)
+                pooled.append(
+                    DefectItem(
+                        defect_type=canonical_cls,
+                        confidence=item.confidence,
+                        box=BoundingBox(x1=item.box.x1, y1=item.box.y1, x2=item.box.x2, y2=item.box.y2),
+                    )
+                )
+
+        fused = self._wbf_defects(pooled, iou_thresh=config.IOU_THRESHOLD, consensus_boost=0.03)
+        annotated = image.copy()
+        for d in fused:
+            self._draw_defect_box(annotated, d)
+        return fused, annotated
 
     @staticmethod
     def _generate_tiles(h: int, w: int, tile_size: int, overlap: float) -> List[Tuple[int, int, int, int]]:
@@ -176,8 +501,12 @@ class SurfaceDefectDetector:
         tile_size: int = 640,
         overlap: float = 0.2,
         batch_size: int = 8,
+        include_full_frame: bool = False,
     ) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
-        """SAHI-style Tiled Inference theo batch cho ảnh độ phân giải lớn để bắt lỗi siêu nhỏ."""
+        """
+        SAHI-style Tiled Inference theo batch cho ảnh độ phân giải lớn:
+        Hỗ trợ kết hợp Full-Frame Global Context + Overlapping Tiles và gộp hộp bằng WBF/NMS.
+        """
         if image is None:
             return [], None
 
@@ -189,10 +518,14 @@ class SurfaceDefectDetector:
             return self.detect(image, conf_threshold)
 
         threshold = conf_threshold if conf_threshold is not None else config.CONFIDENCE_THRESHOLD
+        query_conf = max(0.08, round(threshold * 0.75, 4))
         coords = self._generate_tiles(h, w, tile_size, overlap)
         all_defects: List[DefectItem] = []
 
-        # Chạy suy luận theo batch trên các tile read-only (không vẽ đè lên ảnh gốc)
+        if include_full_frame:
+            full_defects, _ = self._detect_yolo(image, threshold, None)
+            all_defects.extend(full_defects)
+
         safe_batch = max(1, int(batch_size))
         for start in range(0, len(coords), safe_batch):
             chunk_coords = coords[start:start + safe_batch]
@@ -200,7 +533,7 @@ class SurfaceDefectDetector:
             with self._lock:
                 results = self.yolo_model(
                     tile_batch,
-                    conf=threshold,
+                    conf=query_conf,
                     iou=config.IOU_THRESHOLD,
                     imgsz=config.IMAGE_SIZE,
                     verbose=False,
@@ -208,31 +541,24 @@ class SurfaceDefectDetector:
                 classes_snapshot = list(self.classes)
 
             for (x0, y0, _, _), r in zip(chunk_coords, results):
-                boxes = getattr(r, "boxes", None)
-                if boxes is None:
-                    continue
-                for box in boxes:
-                    bx1, by1, bx2, by2 = map(int, box.xyxy[0].tolist())
-                    conf = float(box.conf[0].item())
-                    cls_idx = int(box.cls[0].item())
-                    class_name = classes_snapshot[cls_idx] if cls_idx < len(classes_snapshot) else f"defect_{cls_idx}"
-
-                    gx1 = max(0, min(w, bx1 + x0))
-                    gy1 = max(0, min(h, by1 + y0))
-                    gx2 = max(0, min(w, bx2 + x0))
-                    gy2 = max(0, min(h, by2 + y0))
-                    if gx2 <= gx1 or gy2 <= gy1:
-                        continue
-
-                    all_defects.append(
-                        DefectItem(
-                            defect_type=class_name,
-                            confidence=round(conf, 4),
-                            box=BoundingBox(x1=gx1, y1=gy1, x2=gx2, y2=gy2),
-                        )
+                all_defects.extend(
+                    self._extract_yolo_boxes(
+                        r,
+                        classes_snapshot,
+                        threshold,
+                        w,
+                        h,
+                        offset_x=x0,
+                        offset_y=y0,
+                        source_image=image,
                     )
+                )
 
-        merged = self._nms_defects(all_defects, iou_thresh=config.IOU_THRESHOLD)
+        if include_full_frame:
+            merged = self._wbf_defects(all_defects, iou_thresh=config.IOU_THRESHOLD, consensus_boost=0.02)
+        else:
+            merged = self._nms_defects(all_defects, iou_thresh=config.IOU_THRESHOLD)
+
         annotated = image.copy()
         for d in merged:
             self._draw_defect_box(annotated, d)
@@ -244,10 +570,11 @@ class SurfaceDefectDetector:
         threshold: float,
         annotated: Optional[np.ndarray],
     ) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
+        query_conf = max(0.08, round(threshold * 0.75, 4))
         with self._lock:
             results = self.yolo_model(
                 image,
-                conf=threshold,
+                conf=query_conf,
                 iou=config.IOU_THRESHOLD,
                 imgsz=config.IMAGE_SIZE,
                 verbose=False,
@@ -255,30 +582,16 @@ class SurfaceDefectDetector:
             classes_snapshot = list(self.classes)
 
         h, w = image.shape[:2]
-        defects: List[DefectItem] = []
+        raw_defects: List[DefectItem] = []
 
         for r in results:
-            boxes = getattr(r, "boxes", None)
-            if boxes is None:
-                continue
-            for box in boxes:
-                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-                x1, y1 = max(0, min(w, x1)), max(0, min(h, y1))
-                x2, y2 = max(0, min(w, x2)), max(0, min(h, y2))
-                if x2 <= x1 or y2 <= y1:
-                    continue
+            raw_defects.extend(
+                self._extract_yolo_boxes(r, classes_snapshot, threshold, w, h, source_image=image)
+            )
 
-                conf = float(box.conf[0].item())
-                cls_idx = int(box.cls[0].item())
-                class_name = classes_snapshot[cls_idx] if cls_idx < len(classes_snapshot) else f"defect_{cls_idx}"
-
-                defect = DefectItem(
-                    defect_type=class_name,
-                    confidence=round(conf, 4),
-                    box=BoundingBox(x1=x1, y1=y1, x2=x2, y2=y2)
-                )
-                defects.append(defect)
-                self._draw_defect_box(annotated, defect)
+        defects = self._nms_defects(raw_defects, iou_thresh=config.IOU_THRESHOLD)
+        for defect in defects:
+            self._draw_defect_box(annotated, defect)
 
         return defects, annotated
 
@@ -289,32 +602,40 @@ class SurfaceDefectDetector:
         annotated: Optional[np.ndarray],
     ) -> Tuple[List[DefectItem], Optional[np.ndarray]]:
         """
-        Phương pháp OpenCV baseline khi chưa có file best.pt:
-        Phát hiện dị vật hoặc vết xước dựa trên sai khác độ sáng cục bộ và hình thái contour.
+        Bộ dò thị giác máy tính đa đặc trưng (Multi-Scale Top-Hat / Black-Hat + Canny Texture + Hình thái học):
+        Phân loại đầy đủ 6 nhóm khuyết tật chuẩn NEU-DET khi chạy không có GPU/Ultralytics.
         """
         if cv2 is None:
             return [], annotated
 
         h, w = image.shape[:2]
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        smooth = cv2.GaussianBlur(gray, (5, 5), 0)
 
-        blurred = cv2.GaussianBlur(gray, (15, 15), 0)
-        diff = cv2.absdiff(gray, blurred)
+        # Kết hợp Top-Hat (vết xước sáng) + Black-Hat (hố rỗ/vết nứt tối) + Local Deviation (mảng bám lớn)
+        k_fine = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        k_coarse = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+        tophat = cv2.morphologyEx(smooth, cv2.MORPH_TOPHAT, k_fine)
+        blackhat = cv2.morphologyEx(smooth, cv2.MORPH_BLACKHAT, k_coarse)
+        local_bg = cv2.GaussianBlur(smooth, (31, 31), 0)
+        macro_diff = cv2.absdiff(smooth, local_bg)
 
-        # Otsu trong OpenCV bỏ qua tham số thresh đầu vào; cần đặt sàn tối thiểu để tránh bắt nhiễu nền sạch
-        otsu_val, _ = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        effective_thresh = max(25.0, float(otsu_val))
-        _, thresh = cv2.threshold(diff, effective_thresh, 255, cv2.THRESH_BINARY)
+        response = cv2.max(cv2.max(tophat, blackhat), macro_diff)
 
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-        cleaned = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
-        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel)
+        otsu_val, _ = cv2.threshold(response, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        effective_thresh = max(24.0, float(otsu_val))
+        _, binary = cv2.threshold(response, effective_thresh, 255, cv2.THRESH_BINARY)
 
+        k_clean = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+        cleaned = cv2.morphologyEx(binary, cv2.MORPH_OPEN, k_clean)
+        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)))
+
+        edges = cv2.Canny(smooth, 45, 130)
         contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         raw_defects: List[DefectItem] = []
 
         img_area = h * w
-        min_area = max(50, int(img_area * 0.0005))
+        min_area = max(45, int(img_area * 0.00045))
         max_area = img_area * 0.65
 
         for cnt in contours:
@@ -323,24 +644,48 @@ class SurfaceDefectDetector:
                 continue
 
             x, y, bw, bh = cv2.boundingRect(cnt)
-            aspect_ratio = bw / float(bh) if bh > 0 else 1.0
+            if self._is_specular_glare_artifact(image, x, y, x + bw, y + bh):
+                continue
 
-            # Tính điểm tin cậy động dựa trên độ tương phản cục bộ trong ROI
-            roi_diff = diff[y:y + bh, x:x + bw]
-            contrast_strength = float(np.mean(roi_diff)) / 100.0 if roi_diff.size > 0 else 0.0
-            contrast_bonus = min(0.22, max(0.0, contrast_strength * 0.25))
+            # Đặc trưng hình học xoay bất biến (minAreaRect elongation & convex hull solidity)
+            (_, _), (rw, rh), _ = cv2.minAreaRect(cnt)
+            major = max(rw, rh, 1.0)
+            minor = max(min(rw, rh), 1.0)
+            elongation = major / minor
 
-            if aspect_ratio > 3.0 or aspect_ratio < 0.33:
+            hull = cv2.convexHull(cnt)
+            hull_area = max(1.0, cv2.contourArea(hull))
+            solidity = float(area) / hull_area
+
+            roi_resp = response[y:y + bh, x:x + bw]
+            roi_edges = edges[y:y + bh, x:x + bw]
+            roi_gray = smooth[y:y + bh, x:x + bw]
+            edge_density = float(np.count_nonzero(roi_edges)) / max(1.0, float(bw * bh))
+            texture_std = float(np.std(roi_gray)) if roi_gray.size > 0 else 0.0
+            contrast_strength = float(np.mean(roi_resp)) / 95.0 if roi_resp.size > 0 else 0.0
+            contrast_bonus = min(0.24, max(0.0, contrast_strength * 0.24))
+
+            # Cây quyết định đặc trưng vật lý 6 lớp NEU-DET
+            if elongation >= 3.2:
                 defect_type = "scratches"
-                base_conf = 0.68
-            elif area < max(400, int(img_area * 0.005)):
+                base_conf = 0.70
+            elif solidity < 0.52 and edge_density >= 0.08:
+                defect_type = "crazing"
+                base_conf = 0.65
+            elif area < max(420, int(img_area * 0.0045)):
                 defect_type = "pitted_surface"
+                base_conf = 0.64
+            elif area >= int(img_area * 0.035) and edge_density < 0.07:
+                defect_type = "patches"
+                base_conf = 0.63
+            elif texture_std >= 24.0 and 1.4 <= elongation < 3.2:
+                defect_type = "rolled-in_scale"
                 base_conf = 0.62
             else:
                 defect_type = "inclusion"
-                base_conf = 0.56
+                base_conf = 0.60
 
-            conf = min(0.95, base_conf + contrast_bonus)
+            conf = min(0.96, base_conf + contrast_bonus)
             if conf >= threshold:
                 raw_defects.append(
                     DefectItem(
@@ -350,7 +695,7 @@ class SurfaceDefectDetector:
                     )
                 )
 
-        defects = self._nms_defects(raw_defects, iou_thresh=config.IOU_THRESHOLD)
+        defects = self._wbf_defects(raw_defects, iou_thresh=config.IOU_THRESHOLD, consensus_boost=0.015)
         for defect in defects:
             self._draw_defect_box(annotated, defect)
 

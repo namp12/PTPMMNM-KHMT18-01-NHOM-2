@@ -134,6 +134,87 @@ def enhance_contrast_clahe(image: np.ndarray) -> np.ndarray:
     return enhanced
 
 
+def normalize_uneven_illumination(image: np.ndarray) -> np.ndarray:
+    """
+    Khử gradient ánh sáng xiên không đều trên bề mặt kim loại (Flat-field / Shading Correction)
+    kết hợp lọc bảo toàn biên để giữ sắc nét các vết nứt mảnh (crazing, scratches).
+    """
+    if cv2 is None or image is None or image.size == 0:
+        return image
+
+    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+    h, w = l.shape[:2]
+    ksize = max(31, (min(h, w) // 6) | 1)
+    background = cv2.GaussianBlur(l.astype(np.float32), (ksize, ksize), 0)
+    mean_lum = float(np.mean(background))
+    if mean_lum > 1.0:
+        corrected = np.clip((l.astype(np.float32) / np.maximum(background, 10.0)) * mean_lum, 0, 255).astype(np.uint8)
+    else:
+        corrected = l
+
+    denoised = cv2.bilateralFilter(corrected, d=5, sigmaColor=22, sigmaSpace=22)
+    merged = cv2.merge((denoised, a, b))
+    return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+
+
+def unsharp_micro_detail(image: np.ndarray, amount: float = 0.45) -> np.ndarray:
+    """Tăng cường vi biên nhẹ (Unsharp Masking) khi ảnh bị mờ nhẹ để phục hồi vết rạn nhỏ."""
+    if cv2 is None or image is None or image.size == 0:
+        return image
+    soft = cv2.GaussianBlur(image, (0, 0), sigmaX=1.2)
+    return cv2.addWeighted(image, 1.0 + amount, soft, -amount, 0)
+
+
+def generate_saliency_heatmap(image: np.ndarray, defects: Optional[list] = None) -> Optional[np.ndarray]:
+    """
+    Tạo bản đồ nhiệt giải thích AI (Explainable AI Defect Attention Heatmap):
+    Kết hợp Spectral/Gradient Anomaly Saliency bề mặt với trường xác suất Gaussian của các Bounding Box.
+    """
+    if cv2 is None or image is None or image.size == 0:
+        return None
+
+    h, w = image.shape[:2]
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+    # 1. Đa tỷ lệ sai khác cấu trúc bề mặt (Multi-scale surface anomaly energy)
+    blur_fine = cv2.GaussianBlur(gray, (7, 7), 0)
+    blur_coarse = cv2.GaussianBlur(gray, (31, 31), 0)
+    grad_x = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    grad_y = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    grad_mag = cv2.magnitude(grad_x, grad_y)
+
+    saliency = 0.45 * np.abs(gray - blur_fine) + 0.35 * np.abs(blur_fine - blur_coarse) + 0.20 * grad_mag
+    saliency = cv2.GaussianBlur(saliency, (15, 15), 0)
+    s_max = float(np.percentile(saliency, 99.5)) if saliency.size > 0 else 1.0
+    saliency_norm = np.clip(saliency / max(s_max, 1e-3), 0.0, 1.0) * 0.42
+
+    # 2. Cộng hưởng trường chú ý Gaussian theo độ tin cậy từ mô hình phát hiện
+    if defects:
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        box_map = np.zeros((h, w), dtype=np.float32)
+        for d in defects:
+            box = getattr(d, "box", None)
+            conf = float(getattr(d, "confidence", 0.5))
+            if box is None:
+                continue
+            cx = 0.5 * (box.x1 + box.x2)
+            cy = 0.5 * (box.y1 + box.y2)
+            sx = max(12.0, 0.45 * (box.x2 - box.x1))
+            sy = max(12.0, 0.45 * (box.y2 - box.y1))
+            gauss = np.exp(-0.5 * (((xx - cx) / sx) ** 2 + ((yy - cy) / sy) ** 2))
+            box_map = np.maximum(box_map, gauss * min(1.0, max(0.35, conf)))
+        combined = np.clip(saliency_norm + 0.78 * box_map, 0.0, 1.0)
+    else:
+        combined = saliency_norm
+
+    heat_u8 = np.clip(combined * 255.0, 0, 255).astype(np.uint8)
+    colormap_id = getattr(cv2, "COLORMAP_TURBO", cv2.COLORMAP_JET)
+    color_heat = cv2.applyColorMap(heat_u8, colormap_id)
+    blended = cv2.addWeighted(image, 0.56, color_heat, 0.44, 0)
+    return blended
+
+
 def assess_image_quality(image: np.ndarray) -> dict:
     """
     Đánh giá chất lượng quang học ảnh đầu vào (độ sắc nét Laplacian, độ phơi sáng, độ tương phản)
@@ -199,10 +280,25 @@ def assess_image_quality(image: np.ndarray) -> dict:
         auto_clahe = True
         warnings.append("Độ tương phản bề mặt thấp — đã tự động kích hoạt CLAHE để làm nổi bật khuyết tật.")
 
+    # Phát hiện chiếu sáng xiên không đều giữa 4 góc ảnh (Uneven Illumination Gradient)
+    qh, qw = max(1, gray_f.shape[0] // 2), max(1, gray_f.shape[1] // 2)
+    quad_means = [
+        float(np.mean(gray_f[:qh, :qw])),
+        float(np.mean(gray_f[:qh, qw:])),
+        float(np.mean(gray_f[qh:, :qw])),
+        float(np.mean(gray_f[qh:, qw:])),
+    ]
+    illumination_spread = max(quad_means) - min(quad_means)
+    uneven_illumination = illumination_spread > 38.0
+    if uneven_illumination:
+        warnings.append("Phát hiện độ sáng bề mặt phân bố không đều — tự động cân bằng trường sáng (Shading Correction).")
+
     return {
         "sharpness_score": round(sharpness, 2),
         "mean_brightness": round(mean_b, 2),
         "contrast_std": round(contrast, 2),
+        "illumination_spread": round(illumination_spread, 2),
+        "uneven_illumination": uneven_illumination,
         "is_blurry": is_blurry,
         "lighting_status": lighting_status,
         "auto_clahe_recommended": auto_clahe,

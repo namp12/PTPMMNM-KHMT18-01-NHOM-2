@@ -34,7 +34,9 @@ class PythonAiClient
         string $productCode,
         ?float $confidenceThreshold = null,
         bool $enhanceContrast = false,
-        bool $tiledInference = false
+        bool $tiledInference = false,
+        bool $useTta = false,
+        bool $ensemble = false
     ): array {
         if (!file_exists($absoluteImagePath)) {
             return [
@@ -52,6 +54,8 @@ class PythonAiClient
             'product_code' => $productCode,
             'enhance_contrast' => $enhanceContrast ? 'true' : 'false',
             'tiled_inference' => $tiledInference ? 'true' : 'false',
+            'use_tta' => $useTta ? 'true' : 'false',
+            'ensemble' => $ensemble ? 'true' : 'false',
         ];
 
         if ($confidenceThreshold !== null) {

@@ -31,6 +31,15 @@ def test_assess_image_quality_detects_underexposed_overexposed_and_sharp():
     assert q_sharp["is_blurry"] is False
     assert q_sharp["sharpness_score"] > 100.0
 
+    # Strong diagonal illumination gradient -> uneven_illumination=True
+    grad = np.zeros((120, 120, 3), dtype=np.uint8)
+    grad[:60, :60] = 65
+    grad[60:, 60:] = 200
+    grad[:60, 60:] = 130
+    grad[60:, :60] = 130
+    q_uneven = assess_image_quality(grad)
+    assert q_uneven["uneven_illumination"] is True
+
 
 def test_evaluate_severity_and_action_dispositions(eval_fn=None):
     if eval_fn is None:

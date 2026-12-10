@@ -175,8 +175,18 @@ $oldInput = $oldInput ?? [
                             </div>
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="tiled_inference" name="tiled_inference" value="1" <?= !empty($oldInput['tiled_inference']) ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="tiled_inference">Quét siêu chi tiết (SAHI Tiled)</label>
-                                <div class="form-text small">Cắt lát ảnh lớn để bắt lỗi siêu nhỏ (crazing, rolled_pit).</div>
+                                <label class="form-check-label fw-semibold" for="tiled_inference">Quét siêu chi tiết (Hybrid SAHI + WBF)</label>
+                                <div class="form-text small">Kết hợp toàn khung + cắt lát ảnh lớn để bắt lỗi siêu nhỏ (crazing, rolled_pit).</div>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="use_tta" name="use_tta" value="1" <?= !empty($oldInput['use_tta']) ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="use_tta">Tăng cường đa góc nhìn (TTA + WBF)</label>
+                                <div class="form-text small">Suy luận 3 phép biến đổi hướng + Weighted Box Fusion tăng độ chính xác.</div>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="ensemble" name="ensemble" value="1" <?= !empty($oldInput['ensemble']) ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="ensemble">Tổ hợp đa mô hình (Multi-Model Ensemble)</label>
+                                <div class="form-text small">Hợp nhất dự đoán từ <code>best.pt</code> + <code>best_gc10.pt</code> để giảm bỏ sót lỗi.</div>
                             </div>
                         </div>
                     </div>

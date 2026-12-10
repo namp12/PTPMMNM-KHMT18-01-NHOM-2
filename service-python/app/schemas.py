@@ -27,6 +27,9 @@ class InspectBase64Request(BaseModel):
     confidence_threshold: Optional[float] = Field(None, description="Ngưỡng tin cậy (0.05 - 0.99)")
     enhance_contrast: bool = Field(False, description="Tùy chọn tăng cường tương phản CLAHE")
     tiled_inference: bool = Field(False, description="Chế độ quét siêu chi tiết SAHI cho ảnh lớn")
+    use_tta: bool = Field(False, description="Chế độ Test-Time Augmentation 3 góc nhìn + WBF")
+    ensemble: bool = Field(False, description="Chế độ Ensemble kết hợp đa mô hình trong models/")
+    include_heatmap: bool = Field(False, description="Sinh kèm bản đồ nhiệt giải thích AI (XAI Saliency)")
 
 class InspectResponse(BaseModel):
     success: bool = True
@@ -37,9 +40,11 @@ class InspectResponse(BaseModel):
     severity_grade: str = Field("NONE", description="Mức độ nghiêm trọng: NONE | LOW | MEDIUM | HIGH | CRITICAL")
     defect_coverage_pct: float = Field(0.0, description="Tỷ lệ diện tích bề mặt bị lỗi (%)")
     recommended_action: str = Field("PASS", description="Khuyến nghị xử lý: PASS | REWORK | SCRAP")
+    inference_mode: str = Field("standard", description="Chế độ suy luận: standard | tta | hybrid-sahi | ensemble")
     image_quality: Optional[ImageQualityReport] = Field(None, description="Chẩn đoán chất lượng quang học ảnh đầu vào")
     defects: List[DefectItem] = []
     annotated_image_base64: Optional[str] = None
+    saliency_heatmap_base64: Optional[str] = Field(None, description="Ảnh bản đồ nhiệt chú ý khuyết tật (XAI)")
     model_version: str
     processing_time_ms: float
     message: str = "Inspection completed successfully"

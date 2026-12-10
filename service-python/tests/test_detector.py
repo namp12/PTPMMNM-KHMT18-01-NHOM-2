@@ -107,3 +107,88 @@ def test_detector_reload_updates_model_path_safely():
     assert loaded is False
     assert detector.model_path == "__another_missing__.pt"
     assert detector.is_real_yolo is False
+
+
+def test_wbf_defects_fuses_coordinates_and_merges_contained_fragments():
+    detector = SurfaceDefectDetector(model_path="__nonexistent__.pt")
+    defects = [
+        DefectItem(defect_type="scratches", confidence=0.80, box=BoundingBox(x1=100, y1=100, x2=200, y2=140)),
+        DefectItem(defect_type="scratches", confidence=0.80, box=BoundingBox(x1=110, y1=100, x2=210, y2=140)),
+        # Small sliced fragment 100% contained inside the main scratch (low IoU, IOS = 1.0)
+        DefectItem(defect_type="scratches", confidence=0.60, box=BoundingBox(x1=120, y1=105, x2=145, y2=135)),
+    ]
+
+    fused = detector._wbf_defects(defects, iou_thresh=0.45, ios_thresh=0.82, consensus_boost=0.025)
+    assert len(fused) == 1
+    assert fused[0].defect_type == "scratches"
+    # Consensus boost from 3 agreeing detections
+    assert fused[0].confidence > 0.80
+    assert 100 <= fused[0].box.x1 <= 106
+    assert 204 <= fused[0].box.x2 <= 210
+
+
+def test_detect_tta_batches_three_views_unflips_and_fuses_with_wbf():
+    detector = SurfaceDefectDetector(model_path="__nonexistent__.pt")
+    detector.is_real_yolo = True
+    detector.classes = ["crazing", "scratches"]
+
+    # Image width=400, height=300. True defect at [60, 80, 140, 140]:
+    # - View 0 (orig): [60, 80, 140, 140]
+    # - View 1 (hflip): [400-140, 80, 400-60, 140] = [260, 80, 340, 140]
+    # - View 2 (vflip): [60, 300-140, 140, 300-80] = [60, 160, 140, 220]
+    def tta_detect(_img, idx):
+        if idx == 0:
+            return [_FakeBox([60, 80, 140, 140], 0.76, 0)]
+        if idx == 1:
+            return [_FakeBox([260, 80, 340, 140], 0.74, 0)]
+        return [_FakeBox([60, 160, 140, 220], 0.72, 0)]
+
+    fake_model = _FakeYoloModel(tta_detect)
+    detector.yolo_model = fake_model
+    img = np.full((300, 400, 3), 120, dtype=np.uint8)
+
+    defects, _ = detector.detect(img, conf_threshold=0.45, use_tta=True)
+    # Single batched call of 3 views
+    assert len(fake_model.calls) == 1
+    assert fake_model.calls[0][0] == 3
+    assert len(defects) == 1
+    assert defects[0].defect_type == "crazing"
+    assert defects[0].confidence > 0.76
+    assert (defects[0].box.x1, defects[0].box.y1, defects[0].box.x2, defects[0].box.y2) == (60, 80, 140, 140)
+
+
+def test_class_adaptive_sensitivity_recovers_faint_micro_defects():
+    detector = SurfaceDefectDetector(model_path="__nonexistent__.pt")
+    detector.is_real_yolo = True
+    detector.classes = ["crazing", "patches"]
+
+    # Both predicted at conf=0.38 with base threshold=0.45:
+    # crazing (0.45 * 0.78 = 0.351) should be kept, while patches (0.45 * 1.0 = 0.45) filtered out
+    fake_model = _FakeYoloModel(lambda _img, _i: [
+        _FakeBox([10, 10, 80, 80], 0.38, 0),
+        _FakeBox([120, 120, 220, 220], 0.38, 1),
+    ])
+    detector.yolo_model = fake_model
+    img = np.full((300, 300, 3), 140, dtype=np.uint8)
+
+    defects, _ = detector.detect(img, conf_threshold=0.45)
+    assert [d.defect_type for d in defects] == ["crazing"]
+
+
+def test_detect_ensemble_normalizes_class_aliases_and_fuses_models():
+    det_a = SurfaceDefectDetector(model_path="__nonexistent_a__.pt")
+    det_a.is_real_yolo = True
+    det_a.classes = ["rolled-in_scale"]
+    det_a.yolo_model = _FakeYoloModel(lambda _img, _i: [_FakeBox([40, 40, 140, 140], 0.80, 0)])
+
+    det_b = SurfaceDefectDetector(model_path="__nonexistent_b__.pt")
+    det_b.is_real_yolo = True
+    det_b.classes = ["rolled_in_scale"]
+    det_b.yolo_model = _FakeYoloModel(lambda _img, _i: [_FakeBox([42, 42, 138, 138], 0.82, 0)])
+
+    img = np.full((240, 240, 3), 130, dtype=np.uint8)
+    fused, _ = det_a.detect_ensemble(img, [det_b], conf_threshold=0.45)
+    assert len(fused) == 1
+    assert fused[0].defect_type == "rolled-in_scale"
+    assert fused[0].confidence > 0.82
+

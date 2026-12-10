@@ -1,10 +1,11 @@
 import hmac
+import math
 import os
 import re
 import shutil
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 import zipfile
 import logging
 from typing import Optional
@@ -20,6 +21,9 @@ from app.preprocess import (
     decode_base64_image,
     encode_image_to_base64,
     enhance_contrast_clahe,
+    normalize_uneven_illumination,
+    unsharp_micro_detail,
+    generate_saliency_heatmap,
     assess_image_quality,
 )
 from app.detector import SurfaceDefectDetector
@@ -101,6 +105,97 @@ async def add_security_headers(request, call_next):
 
 detector = SurfaceDefectDetector()
 
+_model_cache_lock = threading.Lock()
+_SECONDARY_DETECTOR_CACHE: "OrderedDict[str, tuple[float, SurfaceDefectDetector]]" = OrderedDict()
+MAX_CACHED_MODELS = 3
+
+
+def _get_cached_detector(pt_path: str) -> SurfaceDefectDetector:
+    """Lấy hoặc nạp mô hình phụ có bộ nhớ đệm LRU theo mtime, tăng tốc Ensemble và A/B Compare gấp ~10 lần."""
+    real_pt = os.path.realpath(pt_path)
+    if os.path.realpath(detector.model_path) == real_pt:
+        return detector
+
+    mtime = os.path.getmtime(real_pt) if os.path.isfile(real_pt) else 0.0
+    with _model_cache_lock:
+        cached = _SECONDARY_DETECTOR_CACHE.get(real_pt)
+        if cached is not None and cached[0] == mtime:
+            _SECONDARY_DETECTOR_CACHE.move_to_end(real_pt)
+            return cached[1]
+
+    loaded = SurfaceDefectDetector(model_path=real_pt)
+    with _model_cache_lock:
+        _SECONDARY_DETECTOR_CACHE[real_pt] = (mtime, loaded)
+        _SECONDARY_DETECTOR_CACHE.move_to_end(real_pt)
+        while len(_SECONDARY_DETECTOR_CACHE) > MAX_CACHED_MODELS:
+            _SECONDARY_DETECTOR_CACHE.popitem(last=False)
+    return loaded
+
+
+def _adaptive_preprocess_surface(image, force_clahe: bool = False):
+    """Tiền xử lý quang học tự thích ứng: cân bằng trường sáng xiên, khử mờ vi biên và CLAHE thông minh."""
+    quality_raw = assess_image_quality(image)
+    processed = image
+    if quality_raw.get("uneven_illumination"):
+        processed = normalize_uneven_illumination(processed)
+    if quality_raw.get("is_blurry"):
+        processed = unsharp_micro_detail(processed, amount=0.40)
+
+    apply_clahe = bool(force_clahe or quality_raw.get("auto_clahe_recommended"))
+    if apply_clahe:
+        processed = enhance_contrast_clahe(processed)
+
+    report = ImageQualityReport(
+        sharpness_score=quality_raw["sharpness_score"],
+        mean_brightness=quality_raw["mean_brightness"],
+        contrast_std=quality_raw["contrast_std"],
+        is_blurry=quality_raw["is_blurry"],
+        lighting_status=quality_raw["lighting_status"],
+        clahe_applied=apply_clahe,
+        warnings=quality_raw["warnings"],
+    )
+    return processed, quality_raw, report
+
+
+def _execute_smart_detection(
+    image,
+    conf_threshold: Optional[float] = None,
+    tiled_inference: bool = False,
+    use_tta: bool = False,
+    ensemble: bool = False,
+):
+    """Điều phối suy luận AI thông minh: Ensemble đa mô hình, Hybrid Full+Tiled SAHI, TTA 3 góc nhìn hoặc tự động SAHI cho ảnh > 1280px."""
+    h, w = image.shape[:2]
+    if ensemble:
+        models_root = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models"))
+        peers = []
+        if os.path.isdir(models_root):
+            active_real = os.path.realpath(detector.model_path)
+            for fn in sorted(os.listdir(models_root)):
+                cand = os.path.realpath(os.path.join(models_root, fn))
+                if fn.endswith(".pt") and os.path.isfile(cand) and cand != active_real:
+                    peers.append(_get_cached_detector(cand))
+                    if len(peers) >= 2:
+                        break
+        if peers:
+            defects, annotated = detector.detect_ensemble(image, peers, conf_threshold=conf_threshold)
+            return defects, annotated, "ensemble"
+
+    if tiled_inference or (max(h, w) > 1280 and detector.is_real_yolo):
+        defects, annotated = detector.detect_tiled(
+            image,
+            conf_threshold=conf_threshold,
+            include_full_frame=True,
+        )
+        return defects, annotated, "hybrid-sahi"
+
+    if use_tta:
+        defects, annotated = detector.detect(image, conf_threshold=conf_threshold, use_tta=True)
+        return defects, annotated, "tta"
+
+    defects, annotated = detector.detect(image, conf_threshold=conf_threshold, use_tta=False)
+    return defects, annotated, "standard"
+
 RECENT_PREDICTIONS = deque(maxlen=500)
 _telemetry_lock = threading.Lock()
 
@@ -146,15 +241,26 @@ def _evaluate_severity_and_action(image_shape: tuple, defects: list) -> dict:
     }
 
 
+def _binary_entropy(p: float) -> float:
+    p_clamped = min(max(float(p), 1e-6), 1.0 - 1e-6)
+    return float(-(p_clamped * math.log2(p_clamped) + (1.0 - p_clamped) * math.log2(1.0 - p_clamped)))
+
+
 def _record_inference_telemetry(product_code: str, defects: list, processing_time_ms: float) -> None:
-    """Cập nhật thống kê hiệu năng AI và lưu lịch sử dự đoán cho Active Learning."""
+    """Cập nhật thống kê hiệu năng AI và tính điểm bất định kết hợp Margin + Shannon Entropy cho Active Learning."""
     defect_count = len(defects)
     confidences = [float(d.confidence) for d in defects]
     max_conf = max(confidences, default=0.0)
     min_conf = min(confidences, default=0.0)
     final_status = "DEFECT" if defect_count > 0 else "OK"
-    # Điểm bất định (cao hơn = cần ưu tiên gán nhãn hơn)
-    uncertainty_score = round(1.0 - min_conf, 4) if defect_count > 0 else 1.0
+
+    if defect_count > 0:
+        max_entropy = max(_binary_entropy(c) for c in confidences)
+        # Kết hợp Least-Confidence Margin (75%) + Max Box Shannon Entropy (25%): không bị pha loãng khi ảnh có nhiều lỗi
+        uncertainty_score = round(0.75 * (1.0 - min_conf) + 0.25 * max_entropy, 4)
+    else:
+        max_entropy = 0.0
+        uncertainty_score = 1.0
 
     with _telemetry_lock:
         AI_STATS["total_requests"] += 1
@@ -169,6 +275,7 @@ def _record_inference_telemetry(product_code: str, defects: list, processing_tim
             "defect_count": defect_count,
             "max_confidence": round(max_conf, 4),
             "min_confidence": round(min_conf, 4),
+            "shannon_entropy": round(max_entropy, 4),
             "uncertainty_score": uncertainty_score,
             "defect_types": [d.defect_type for d in defects],
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -297,7 +404,10 @@ async def inspect_surface(
     product_code: str = Form(..., description="Mã sản phẩm"),
     confidence_threshold: Optional[float] = Form(None, description="Ngưỡng tin cậy (0.05 - 0.99)"),
     enhance_contrast: bool = Form(False, description="Tùy chọn tăng cường tương phản CLAHE"),
-    tiled_inference: bool = Form(False, description="Chế độ quét siêu chi tiết SAHI cho ảnh lớn")
+    tiled_inference: bool = Form(False, description="Chế độ quét siêu chi tiết Hybrid SAHI cho ảnh lớn"),
+    use_tta: bool = Form(False, description="Chế độ Test-Time Augmentation 3 góc nhìn + WBF"),
+    ensemble: bool = Form(False, description="Chế độ Ensemble đa mô hình .pt"),
+    include_heatmap: bool = Form(False, description="Trả kèm bản đồ nhiệt giải thích AI (XAI)"),
 ):
     """
     Endpoint chính tiếp nhận tệp ảnh tải lên (Multipart Form),
@@ -369,32 +479,26 @@ async def inspect_surface(
                 "Không thể giải mã tệp ảnh. Tệp có thể bị hỏng hoặc sai cấu trúc."
             )
 
-        quality_raw = assess_image_quality(image)
-        apply_clahe = bool(enhance_contrast or quality_raw["auto_clahe_recommended"])
-        if apply_clahe:
-            image = enhance_contrast_clahe(image)
-
-        quality_report = ImageQualityReport(
-            sharpness_score=quality_raw["sharpness_score"],
-            mean_brightness=quality_raw["mean_brightness"],
-            contrast_std=quality_raw["contrast_std"],
-            is_blurry=quality_raw["is_blurry"],
-            lighting_status=quality_raw["lighting_status"],
-            clahe_applied=apply_clahe,
-            warnings=quality_raw["warnings"],
+        processed_img, _, quality_report = _adaptive_preprocess_surface(image, force_clahe=enhance_contrast)
+        defects, annotated_image, mode_used = _execute_smart_detection(
+            processed_img,
+            conf_threshold=confidence_threshold,
+            tiled_inference=tiled_inference,
+            use_tta=use_tta,
+            ensemble=ensemble,
         )
-
-        if tiled_inference:
-            defects, annotated_image = detector.detect_tiled(image, conf_threshold=confidence_threshold)
-        else:
-            defects, annotated_image = detector.detect(image, conf_threshold=confidence_threshold)
 
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
-        sev = _evaluate_severity_and_action(image.shape, defects)
+        sev = _evaluate_severity_and_action(processed_img.shape, defects)
 
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
+        heatmap_b64 = None
+        if include_heatmap:
+            hm = generate_saliency_heatmap(processed_img, defects)
+            heatmap_b64 = encode_image_to_base64(hm) if hm is not None else None
+
         processing_time = round((time.time() - start_time) * 1000, 2)
         _record_inference_telemetry(clean_code, defects, processing_time)
         active_model_ver = config.MODEL_VERSION if detector.is_real_yolo else f"{config.MODEL_VERSION}-opencv-baseline"
@@ -408,9 +512,11 @@ async def inspect_surface(
             severity_grade=sev["severity_grade"],
             defect_coverage_pct=sev["defect_coverage_pct"],
             recommended_action=sev["recommended_action"],
+            inference_mode=mode_used,
             image_quality=quality_report,
             defects=defects,
             annotated_image_base64=annotated_b64,
+            saliency_heatmap_base64=heatmap_b64,
             model_version=active_model_ver,
             processing_time_ms=processing_time,
             message="Kiểm định bề mặt thành công"
@@ -468,31 +574,25 @@ async def inspect_surface_base64(payload: InspectBase64Request):
                 "Không thể giải mã dữ liệu Base64 thành ảnh hợp lệ."
             )
 
-        quality_raw = assess_image_quality(image)
-        apply_clahe = bool(payload.enhance_contrast or quality_raw["auto_clahe_recommended"])
-        if apply_clahe:
-            image = enhance_contrast_clahe(image)
-
-        quality_report = ImageQualityReport(
-            sharpness_score=quality_raw["sharpness_score"],
-            mean_brightness=quality_raw["mean_brightness"],
-            contrast_std=quality_raw["contrast_std"],
-            is_blurry=quality_raw["is_blurry"],
-            lighting_status=quality_raw["lighting_status"],
-            clahe_applied=apply_clahe,
-            warnings=quality_raw["warnings"],
+        processed_img, _, quality_report = _adaptive_preprocess_surface(image, force_clahe=payload.enhance_contrast)
+        defects, annotated_image, mode_used = _execute_smart_detection(
+            processed_img,
+            conf_threshold=payload.confidence_threshold,
+            tiled_inference=payload.tiled_inference,
+            use_tta=payload.use_tta,
+            ensemble=payload.ensemble,
         )
-
-        if payload.tiled_inference:
-            defects, annotated_image = detector.detect_tiled(image, conf_threshold=payload.confidence_threshold)
-        else:
-            defects, annotated_image = detector.detect(image, conf_threshold=payload.confidence_threshold)
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
-        sev = _evaluate_severity_and_action(image.shape, defects)
+        sev = _evaluate_severity_and_action(processed_img.shape, defects)
 
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
+        heatmap_b64 = None
+        if payload.include_heatmap:
+            hm = generate_saliency_heatmap(processed_img, defects)
+            heatmap_b64 = encode_image_to_base64(hm) if hm is not None else None
+
         processing_time = round((time.time() - start_time) * 1000, 2)
         _record_inference_telemetry(clean_code, defects, processing_time)
         active_model_ver = config.MODEL_VERSION if detector.is_real_yolo else f"{config.MODEL_VERSION}-opencv-baseline"
@@ -506,9 +606,11 @@ async def inspect_surface_base64(payload: InspectBase64Request):
             severity_grade=sev["severity_grade"],
             defect_coverage_pct=sev["defect_coverage_pct"],
             recommended_action=sev["recommended_action"],
+            inference_mode=mode_used,
             image_quality=quality_report,
             defects=defects,
             annotated_image_base64=annotated_b64,
+            saliency_heatmap_base64=heatmap_b64,
             model_version=active_model_ver,
             processing_time_ms=processing_time,
             message="Kiểm định bề mặt từ Base64 thành công"
@@ -571,19 +673,17 @@ async def compare_models(
     if not path_a or not path_b:
         return _error_response(status.HTTP_404_NOT_FOUND, "MODEL_NOT_FOUND", "model_a", "Không tìm thấy tệp trọng số .pt hợp lệ trong models/.")
 
-    quality_raw = assess_image_quality(image)
-    if quality_raw["auto_clahe_recommended"]:
-        image = enhance_contrast_clahe(image)
+    processed_img, quality_raw, _ = _adaptive_preprocess_surface(image, force_clahe=False)
 
     def _run_single(pt_path: str) -> dict:
-        temp_det = SurfaceDefectDetector(model_path=pt_path)
+        cached_det = _get_cached_detector(pt_path)
         t0 = time.time()
-        defects, annotated = temp_det.detect(image, conf_threshold=confidence_threshold)
+        defects, annotated = cached_det.detect(processed_img, conf_threshold=confidence_threshold)
         ms = round((time.time() - t0) * 1000, 2)
-        sev = _evaluate_severity_and_action(image.shape, defects)
+        sev = _evaluate_severity_and_action(processed_img.shape, defects)
         return {
             "model": os.path.basename(pt_path),
-            "model_loaded": temp_det.is_real_yolo,
+            "model_loaded": cached_det.is_real_yolo,
             "status": "DEFECT" if defects else "OK",
             "defect_count": len(defects),
             "max_confidence": round(max([d.confidence for d in defects], default=0.0), 4),
@@ -602,6 +702,50 @@ async def compare_models(
         "image_quality": quality_raw,
         "model_a": res_a,
         "model_b": res_b,
+    }
+
+
+@app.post("/v1/explain-heatmap", dependencies=[Depends(verify_api_key)])
+async def explain_defect_heatmap(
+    file: UploadFile = File(...),
+    confidence_threshold: Optional[float] = Form(default=None),
+    use_tta: bool = Form(default=False),
+):
+    """Explainable AI (XAI): Sinh bản đồ nhiệt vùng chú ý bất thường kết hợp dự đoán khuyết tật."""
+    if confidence_threshold is not None and not (0.05 <= confidence_threshold <= 0.99):
+        return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "INVALID_RANGE", "confidence_threshold", "Ngưỡng tin cậy phải từ 0.05 đến 0.99.")
+
+    raw = await file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(raw) == 0 or len(raw) > config.MAX_UPLOAD_BYTES:
+        return _error_response(status.HTTP_400_BAD_REQUEST, "INVALID_FILE", "file", "Tệp ảnh rỗng hoặc vượt giới hạn dung lượng.")
+    image = decode_image_bytes(raw)
+    if image is None:
+        return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "UNDECODABLE_IMAGE", "file", "Không thể giải mã tệp ảnh.")
+
+    t0 = time.time()
+    processed_img, quality_raw, _ = _adaptive_preprocess_surface(image, force_clahe=False)
+    defects, annotated, mode_used = _execute_smart_detection(
+        processed_img,
+        conf_threshold=confidence_threshold,
+        use_tta=use_tta,
+    )
+    heatmap = generate_saliency_heatmap(processed_img, defects)
+    sev = _evaluate_severity_and_action(processed_img.shape, defects)
+    ms = round((time.time() - t0) * 1000, 2)
+
+    return {
+        "success": True,
+        "status": "DEFECT" if defects else "OK",
+        "inference_mode": mode_used,
+        "defect_count": len(defects),
+        "severity_grade": sev["severity_grade"],
+        "recommended_action": sev["recommended_action"],
+        "defect_coverage_pct": sev["defect_coverage_pct"],
+        "image_quality": quality_raw,
+        "defects": [d.model_dump() for d in defects],
+        "annotated_image_base64": encode_image_to_base64(annotated) if annotated is not None else None,
+        "saliency_heatmap_base64": encode_image_to_base64(heatmap) if heatmap is not None else None,
+        "processing_time_ms": ms,
     }
 
 
