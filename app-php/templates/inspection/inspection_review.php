@@ -73,6 +73,68 @@ $hasResultImg = !empty($inspection['result_image']);
     </div>
 <?php endif; ?>
 
+<!-- Industrial Severity Disposition & Optical Image Quality Diagnostics -->
+<?php if (!empty($diagnostics)): ?>
+    <?php
+        $recAction = (string)($diagnostics['recommended_action'] ?? 'PASS');
+        $sevGrade = (string)($diagnostics['severity_grade'] ?? 'NONE');
+        $covPct = (float)($diagnostics['coverage_pct'] ?? 0);
+        $lightSt = (string)($diagnostics['lighting_status'] ?? 'NORMAL');
+        $actionPill = $recAction === 'PASS' ? 'status-ok' : ($recAction === 'REWORK' ? 'status-pending' : 'status-defect');
+        $actionVi = match ($recAction) {
+            'PASS'   => 'PASS — Cho phép xuất xưởng',
+            'REWORK' => 'REWORK — Đưa về trạm gia công / đánh bóng lại',
+            default  => 'SCRAP — Loại bỏ phế phẩm / cô lập lô',
+        };
+        $lightVi = match ($lightSt) {
+            'UNDEREXPOSED' => 'Thiếu sáng (Auto-CLAHE hỗ trợ)',
+            'OVEREXPOSED'  => 'Cháy sáng / Lóa bề mặt',
+            'LOW_CONTRAST' => 'Tương phản thấp (Auto-CLAHE hỗ trợ)',
+            default        => 'Chiếu sáng đạt chuẩn',
+        };
+    ?>
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="qc-card h-100 p-3">
+                <div class="small text-muted mb-1"><i class="bi bi-shield-exclamation me-1"></i>Khuyến nghị xử lý công nghiệp</div>
+                <div class="mt-1">
+                    <span class="status-pill <?= $actionPill ?> font-mono"><?= htmlspecialchars($actionVi, ENT_QUOTES, 'UTF-8') ?></span>
+                </div>
+                <div class="small text-muted font-mono mt-2">
+                    Cấp độ nghiêm trọng: <strong><?= htmlspecialchars($sevGrade, ENT_QUOTES, 'UTF-8') ?></strong>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="qc-card h-100 p-3">
+                <div class="small text-muted mb-1"><i class="bi bi-bounding-box me-1"></i>Mật độ diện tích khuyết tật</div>
+                <div class="h5 fw-bold font-mono mb-1"><?= number_format($covPct, 2) ?>% bề mặt</div>
+                <div class="progress" style="height: 6px;">
+                    <div class="progress-bar <?= $covPct >= 5 ? 'bg-danger' : ($covPct > 0 ? 'bg-warning' : 'bg-success') ?>"
+                         style="width: <?= min(100, max(2, $covPct * 4)) ?>%;"></div>
+                </div>
+                <div class="small text-muted font-mono mt-2">
+                    Kích thước ảnh: <?= (int)$diagnostics['width'] ?>&times;<?= (int)$diagnostics['height'] ?> px · <?= (int)$diagnostics['active_defect_count'] ?> vùng lỗi thực
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="qc-card h-100 p-3">
+                <div class="small text-muted mb-1"><i class="bi bi-brightness-high me-1"></i>Cổng chất lượng ảnh (Image Quality Gate)</div>
+                <div class="mt-1">
+                    <span class="status-pill <?= $lightSt === 'NORMAL' ? 'status-ok' : 'status-pending' ?> font-mono">
+                        <?= htmlspecialchars($lightVi, ENT_QUOTES, 'UTF-8') ?>
+                    </span>
+                </div>
+                <div class="small text-muted font-mono mt-2">
+                    Độ sáng TB: <strong><?= $diagnostics['mean_brightness'] !== null ? $diagnostics['mean_brightness'] : '--' ?></strong>/255
+                    · Độ tương phản (&sigma;): <strong><?= $diagnostics['contrast_std'] !== null ? $diagnostics['contrast_std'] : '--' ?></strong>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
 <!-- Optical Studio Viewer -->
 <div class="qc-card mb-4 overflow-hidden"
      x-data="{

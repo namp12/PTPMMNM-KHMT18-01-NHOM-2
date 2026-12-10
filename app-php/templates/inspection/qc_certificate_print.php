@@ -135,6 +135,66 @@ $defects = $defects ?? [];
                 </div>
             </div>
 
+            <?php if (!empty($diagnostics)): ?>
+                <div class="row g-2 mb-4 small font-mono">
+                    <div class="col-md-4">
+                        <div class="p-2 border rounded-3">Mức độ nghiêm trọng: <strong><?= htmlspecialchars((string)$diagnostics['severity_grade'], ENT_QUOTES, 'UTF-8') ?></strong></div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-2 border rounded-3">Mật độ diện tích lỗi: <strong><?= number_format((float)$diagnostics['coverage_pct'], 2) ?>%</strong></div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-2 border rounded-3">Hướng xử lý: <strong><?= htmlspecialchars((string)$diagnostics['recommended_action'], ENT_QUOTES, 'UTF-8') ?></strong></div>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <!-- Cryptographic HMAC-SHA256 Anti-Tamper Verification Stamp -->
+            <?php
+                $certSignature = $certSignature ?? \App\Services\SecurityHelper::signInspectionCertificate($inspection);
+                $verifyRelUrl = 'index.php?page=verify_certificate&id=' . (int)$inspection['id'] . '&sig=' . urlencode($certSignature);
+                $bits = '';
+                foreach (str_split($certSignature) as $hexCh) {
+                    $bits .= str_pad(base_convert($hexCh, 16, 2), 4, '0', STR_PAD_LEFT);
+                }
+            ?>
+            <div class="p-3 border rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-3 mb-2" style="background: var(--qc-surface-subtle);">
+                <div class="d-flex align-items-center gap-3">
+                    <!-- Self-contained deterministic 11x11 SVG matrix badge (works offline under strict CSP) -->
+                    <svg width="68" height="68" viewBox="0 0 11 11" xmlns="http://www.w3.org/2000/svg" class="border rounded bg-white p-1 flex-shrink-0" aria-label="Mã ma trận xác thực HMAC">
+                        <rect width="11" height="11" fill="#ffffff"/>
+                        <rect x="0" y="0" width="3" height="3" fill="#0f172a"/>
+                        <rect x="1" y="1" width="1" height="1" fill="#ffffff"/>
+                        <rect x="8" y="0" width="3" height="3" fill="#0f172a"/>
+                        <rect x="9" y="1" width="1" height="1" fill="#ffffff"/>
+                        <rect x="0" y="8" width="3" height="3" fill="#0f172a"/>
+                        <rect x="1" y="9" width="1" height="1" fill="#ffffff"/>
+                        <?php
+                            $bitIdx = 0;
+                            for ($ry = 0; $ry < 11; $ry++) {
+                                for ($cx = 0; $cx < 11; $cx++) {
+                                    $inFinder = ($cx < 4 && $ry < 4) || ($cx > 6 && $ry < 4) || ($cx < 4 && $ry > 6);
+                                    if ($inFinder) continue;
+                                    $on = ($bits[$bitIdx % strlen($bits)] ?? '0') === '1';
+                                    $bitIdx++;
+                                    if ($on) {
+                                        echo '<rect x="' . $cx . '" y="' . $ry . '" width="1" height="1" fill="#0f172a"/>';
+                                    }
+                                }
+                            }
+                        ?>
+                    </svg>
+                    <div class="small">
+                        <div class="fw-bold"><i class="bi bi-patch-check-fill text-success me-1"></i>Chữ ký số chống giả mạo (HMAC-SHA256)</div>
+                        <div class="font-mono text-muted">Signature: <code><?= htmlspecialchars($certSignature, ENT_QUOTES, 'UTF-8') ?></code></div>
+                        <div class="small text-muted">Mọi thay đổi trên Mã SP, Lô, Kết luận QC hoặc Số lỗi sẽ làm chữ ký mất hiệu lực.</div>
+                    </div>
+                </div>
+                <a href="<?= htmlspecialchars($verifyRelUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-success btn-sm no-print font-mono">
+                    <i class="bi bi-shield-lock me-1"></i>Kiểm tra hiệu lực phiếu
+                </a>
+            </div>
+
             <!-- Signatures -->
             <div class="row text-center mt-5 pt-3 small">
                 <div class="col-6">

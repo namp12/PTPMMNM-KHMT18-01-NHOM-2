@@ -95,10 +95,88 @@ class ModelController
         $csrfToken = SecurityHelper::getCsrfToken();
         $models = $this->registryModel->getAll();
         $verifiedSamples = $this->registryModel->getVerifiedActiveLearningSamples(100);
+        $uncertainInspections = $this->registryModel->getUncertainInspections(0.65, 12);
+        $liveUncertainty = $this->aiClient->getUncertaintySamples(0.65, 10);
+        $availableWeights = $this->discoverWeightFiles();
         $localDatasets = $this->scanLocalDatasets();
         $autoTriggered = $this->maybeAutoTriggerRetrain();
 
         require __DIR__ . '/../../templates/models/model_registry.php';
+    }
+
+    /**
+     * Thu thập danh sách tệp trọng số .pt từ AI Service hoặc thư mục service-python/models/
+     */
+    private function discoverWeightFiles(): array
+    {
+        $remote = $this->aiClient->listAvailableWeights();
+        if (!empty($remote)) {
+            return array_values(array_map(static fn($m) => (string)($m['filename'] ?? ''), $remote));
+        }
+        $modelsDir = __DIR__ . '/../../../service-python/models';
+        if (!is_dir($modelsDir)) {
+            return ['best.pt'];
+        }
+        $files = [];
+        foreach (scandir($modelsDir) ?: [] as $fn) {
+            if (str_ends_with(strtolower($fn), '.pt') && is_file($modelsDir . DIRECTORY_SEPARATOR . $fn)) {
+                $files[] = $fn;
+            }
+        }
+        sort($files);
+        return !empty($files) ? $files : ['best.pt'];
+    }
+
+    /**
+     * API JSON chạy đối chứng A/B hai phiên bản trọng số .pt trên cùng một ảnh kiểm thử
+     */
+    public function apiCompareModels(): void
+    {
+        AuthController::requireRole(['admin', 'qc_lead'], true);
+        header('Content-Type: application/json; charset=UTF-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => 'Method Not Allowed']);
+            return;
+        }
+        AuthController::verifyCsrfToken(true);
+
+        if (!SecurityHelper::checkRateLimit('compare_models', 15, 60)) {
+            http_response_code(429);
+            echo json_encode(['success' => false, 'error' => 'Tần suất đối chứng mô hình vượt giới hạn (tối đa 15 lần/phút).'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $modelA = basename(trim((string)($_POST['model_a'] ?? '')));
+        $modelB = basename(trim((string)($_POST['model_b'] ?? '')));
+        $threshold = max(0.05, min(0.99, (float)($_POST['confidence_threshold'] ?? 0.45)));
+
+        if (!preg_match('/^[A-Za-z0-9._-]+\.pt$/', $modelA) || !preg_match('/^[A-Za-z0-9._-]+\.pt$/', $modelB)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => 'Vui lòng chọn hai tệp trọng số .pt hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+        $validation = SecurityHelper::validateUploadedImage($_FILES['compare_image'] ?? [], $maxUploadBytes);
+        if (!$validation['valid']) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => $validation['error']], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $tmpImg = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ab_cmp_' . bin2hex(random_bytes(8)) . '.' . $validation['ext'];
+        if (!move_uploaded_file($_FILES['compare_image']['tmp_name'], $tmpImg)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Không thể xử lý tệp ảnh tạm.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $result = $this->aiClient->compareModels($tmpImg, $modelA, $modelB, $threshold);
+        @unlink($tmpImg);
+        SecurityHelper::logSecurityEvent('MODEL_AB_COMPARE', "{$modelA}_vs_{$modelB}");
+        echo json_encode($result, JSON_UNESCAPED_UNICODE);
     }
 
     /**

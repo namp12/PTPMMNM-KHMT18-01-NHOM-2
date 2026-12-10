@@ -322,6 +322,199 @@ $csrfToken = $csrfToken ?? \App\Services\SecurityHelper::getCsrfToken();
         <?php endif; ?>
     </div>
 
+    <!-- Active Learning Uncertainty Sampling Review Queue -->
+    <?php
+        $uncertainInspections = $uncertainInspections ?? [];
+        $liveUncertaintySamples = $liveUncertainty['samples'] ?? [];
+        $availableWeights = $availableWeights ?? ['best.pt'];
+    ?>
+    <div class="qc-card mb-4 overflow-hidden" style="border-left: 4px solid var(--qc-pending);">
+        <div class="qc-card-header flex-wrap gap-2">
+            <h2 class="qc-card-title">
+                <i class="bi bi-bullseye text-warning"></i>
+                <span>Hàng Đợi Ưu Tiên Gán Nhãn — Uncertainty Sampling (<code>conf &lt; 0.65</code>)</span>
+            </h2>
+            <div class="d-flex align-items-center gap-2">
+                <span class="status-pill status-pending font-mono"><?= count($uncertainInspections) ?> mẫu chờ QC duyệt</span>
+                <?php if (!empty($liveUncertaintySamples)): ?>
+                    <span class="status-pill status-info font-mono">AI Buffer: <?= count($liveUncertaintySamples) ?></span>
+                <?php endif; ?>
+                <a href="index.php?page=inspection&status=UNCERTAIN" class="btn btn-outline-secondary btn-sm">Xem toàn bộ &rarr;</a>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-modern mb-0">
+                <thead>
+                    <tr>
+                        <th>Ảnh</th>
+                        <th>Mã sản phẩm</th>
+                        <th>Lô sản xuất</th>
+                        <th>Min Confidence</th>
+                        <th>Điểm Bất Định</th>
+                        <th>Số vùng nghi ngờ</th>
+                        <th class="text-end">Thao tác Active Learning</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($uncertainInspections)): ?>
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted small">
+                                <i class="bi bi-check2-all text-success me-1"></i>
+                                Không có mẫu bất định nào tồn đọng — toàn bộ dự đoán confidence thấp đã được QC kiểm duyệt.
+                            </td>
+                        </tr>
+                    <?php else: ?>
+                        <?php foreach ($uncertainInspections as $ui): ?>
+                            <?php
+                                $minConf = (float)($ui['min_confidence'] ?? $ui['confidence_score'] ?? 0);
+                                $uScore = round(max(0.0, 1.0 - $minConf) * 100, 1);
+                                $thumb = !empty($ui['result_image']) ? (string)$ui['result_image'] : (string)($ui['original_image'] ?? '');
+                            ?>
+                            <tr>
+                                <td style="width: 60px;">
+                                    <img src="<?= htmlspecialchars($thumb, ENT_QUOTES, 'UTF-8') ?>" alt="Thumb" class="qc-thumb">
+                                </td>
+                                <td class="fw-semibold font-mono"><?= htmlspecialchars((string)$ui['product_code'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td class="font-mono small text-muted"><?= htmlspecialchars((string)($ui['batch_no'] ?? 'N/A'), ENT_QUOTES, 'UTF-8') ?></td>
+                                <td class="font-mono fw-bold" style="color: var(--qc-pending);"><?= number_format($minConf * 100, 1) ?>%</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2" style="min-width: 120px;">
+                                        <div class="progress flex-grow-1" style="height: 6px;">
+                                            <div class="progress-bar bg-warning" style="width: <?= min(100, $uScore) ?>%;"></div>
+                                        </div>
+                                        <span class="font-mono small fw-semibold"><?= number_format($uScore, 0) ?>%</span>
+                                    </div>
+                                </td>
+                                <td class="font-mono small"><?= (int)($ui['defect_count'] ?? 1) ?> box</td>
+                                <td class="text-end">
+                                    <a href="index.php?page=inspection_detail&id=<?= (int)$ui['id'] ?>" class="btn btn-warning btn-sm fw-semibold">
+                                        <i class="bi bi-Bounding-box-circles bi-pencil-square me-1"></i>Duyệt &amp; Gán nhãn
+                                    </a>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- A/B Model Comparison Arena -->
+    <div class="qc-card mb-4"
+         x-data='{
+            modelA: <?= json_encode($availableWeights[0] ?? "best.pt") ?>,
+            modelB: <?= json_encode($availableWeights[1] ?? ($availableWeights[0] ?? "best.pt")) ?>,
+            threshold: 0.45,
+            busy: false,
+            err: "",
+            res: null,
+            async runCompare(ev) {
+                const fileInput = this.$refs.cmpFile;
+                if (!fileInput || !fileInput.files.length) {
+                    this.err = "Vui lòng chọn 1 ảnh bề mặt để chạy đối chứng.";
+                    return;
+                }
+                this.busy = true;
+                this.err = "";
+                this.res = null;
+                try {
+                    const fd = new FormData();
+                    fd.append("csrf_token", "<?= htmlspecialchars($csrfToken, ENT_QUOTES, "UTF-8") ?>");
+                    fd.append("model_a", this.modelA);
+                    fd.append("model_b", this.modelB);
+                    fd.append("confidence_threshold", this.threshold);
+                    fd.append("compare_image", fileInput.files[0]);
+                    const r = await fetch("index.php?page=api_compare_models", { method: "POST", body: fd });
+                    const d = await r.json();
+                    if (!d.success) {
+                        this.err = d.error || "Không thể đối chứng mô hình.";
+                    } else {
+                        this.res = d;
+                    }
+                } catch (e) {
+                    this.err = "Lỗi kết nối máy chủ khi chạy đối chứng A/B.";
+                } finally {
+                    this.busy = false;
+                }
+            }
+         }'>
+        <div class="qc-card-header flex-wrap gap-2">
+            <h2 class="qc-card-title">
+                <i class="bi bi-columns-gap text-primary"></i>
+                <span>Phòng Thử Nghiệm Đối Chứng Mô Hình (A/B Model Arena)</span>
+            </h2>
+            <span class="status-pill status-accent font-mono">Side-by-Side Benchmark</span>
+        </div>
+        <div class="qc-card-body">
+            <form @submit.prevent="runCompare" class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">Mô hình A (Baseline / Hiện hành)</label>
+                    <select class="form-select form-select-sm font-mono" x-model="modelA">
+                        <?php foreach ($availableWeights as $wf): ?>
+                            <option value="<?= htmlspecialchars((string)$wf, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)$wf, ENT_QUOTES, 'UTF-8') ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">Mô hình B (Ứng viên / Active Learning)</label>
+                    <select class="form-select form-select-sm font-mono" x-model="modelB">
+                        <?php foreach ($availableWeights as $wf): ?>
+                            <option value="<?= htmlspecialchars((string)$wf, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)$wf, ENT_QUOTES, 'UTF-8') ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Ngưỡng Conf</label>
+                    <input type="number" step="0.05" min="0.05" max="0.99" class="form-control form-control-sm font-mono" x-model="threshold">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Ảnh bề mặt kiểm chứng</label>
+                    <div class="d-flex gap-2">
+                        <input type="file" x-ref="cmpFile" accept=".jpg,.jpeg,.png,.bmp" class="form-control form-control-sm">
+                        <button type="submit" class="btn btn-primary btn-sm px-3 fw-semibold text-nowrap" :disabled="busy">
+                            <span x-show="!busy"><i class="bi bi-lightning-charge me-1"></i>So sánh</span>
+                            <span x-show="busy">Đang chạy...</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            <template x-if="err">
+                <div class="alert alert-danger py-2 px-3 small mt-3 mb-0" x-text="err"></div>
+            </template>
+
+            <template x-if="res">
+                <div class="row g-3 mt-2">
+                    <template x-for="(side, key) in { 'Model A': res.model_a, 'Model B': res.model_b }" :key="key">
+                        <div class="col-md-6">
+                            <div class="p-3 rounded-3 border h-100" style="background: var(--qc-surface-subtle);">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <div>
+                                        <span class="badge bg-primary me-1" x-text="key"></span>
+                                        <code class="fw-bold" x-text="side.model"></code>
+                                    </div>
+                                    <span class="status-pill font-mono"
+                                          :class="side.status === 'OK' ? 'status-ok' : 'status-defect'"
+                                          x-text="side.status + ' · ' + side.recommended_action"></span>
+                                </div>
+                                <div class="row g-2 text-center small font-mono mb-2">
+                                    <div class="col-4"><div class="p-2 border rounded bg-body">Lỗi: <strong x-text="side.defect_count"></strong></div></div>
+                                    <div class="col-4"><div class="p-2 border rounded bg-body">Max Conf: <strong x-text="(side.max_confidence * 100).toFixed(1) + '%'"></strong></div></div>
+                                    <div class="col-4"><div class="p-2 border rounded bg-body">Trễ: <strong x-text="side.processing_time_ms + ' ms'"></strong></div></div>
+                                </div>
+                                <template x-if="side.annotated_image_base64">
+                                    <div class="text-center border rounded p-2 bg-dark">
+                                        <img :src="'data:image/jpeg;base64,' + side.annotated_image_base64" class="img-fluid rounded" style="max-height: 240px; object-fit: contain;" alt="Compare output">
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </template>
+        </div>
+    </div>
+
     <!-- Local Dataset Hub -->
     <div class="qc-card mb-4">
         <div class="qc-card-header">

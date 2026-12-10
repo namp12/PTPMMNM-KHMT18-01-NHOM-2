@@ -12,6 +12,15 @@ class DefectItem(BaseModel):
     confidence: float = Field(..., description="Độ tin cậy của phát hiện (0.0 - 1.0)")
     box: BoundingBox = Field(..., description="Tọa độ bounding box")
 
+class ImageQualityReport(BaseModel):
+    sharpness_score: float = Field(..., description="Độ sắc nét (phương sai Laplacian)")
+    mean_brightness: float = Field(..., description="Độ sáng trung bình (0 - 255)")
+    contrast_std: float = Field(..., description="Độ tương phản (độ lệch chuẩn mức xám)")
+    is_blurry: bool = Field(False, description="Cảnh báo ảnh bị rung/mờ chuyển động")
+    lighting_status: str = Field("NORMAL", description="NORMAL | UNDEREXPOSED | OVEREXPOSED | LOW_CONTRAST")
+    clahe_applied: bool = Field(False, description="Đã áp dụng cân bằng tương phản cục bộ CLAHE")
+    warnings: List[str] = Field(default_factory=list, description="Cảnh báo chất lượng ảnh đầu vào")
+
 class InspectBase64Request(BaseModel):
     product_code: str = Field(..., description="Mã nhận diện sản phẩm")
     image_base64: str = Field(..., description="Dữ liệu ảnh dưới dạng Base64 string")
@@ -25,6 +34,10 @@ class InspectResponse(BaseModel):
     status: str = Field(..., description="Kết quả phân loại: OK hoặc DEFECT")
     defect_count: int = Field(0, description="Số lượng khuyết tật phát hiện được")
     max_confidence: float = Field(0.0, description="Độ tin cậy cao nhất trong các lỗi")
+    severity_grade: str = Field("NONE", description="Mức độ nghiêm trọng: NONE | LOW | MEDIUM | HIGH | CRITICAL")
+    defect_coverage_pct: float = Field(0.0, description="Tỷ lệ diện tích bề mặt bị lỗi (%)")
+    recommended_action: str = Field("PASS", description="Khuyến nghị xử lý: PASS | REWORK | SCRAP")
+    image_quality: Optional[ImageQualityReport] = Field(None, description="Chẩn đoán chất lượng quang học ảnh đầu vào")
     defects: List[DefectItem] = []
     annotated_image_base64: Optional[str] = None
     model_version: str

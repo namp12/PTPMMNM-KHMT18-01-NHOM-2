@@ -1,0 +1,62 @@
+import sys
+from pathlib import Path
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.preprocess import assess_image_quality
+from app.schemas import BoundingBox, DefectItem
+
+
+def test_assess_image_quality_detects_underexposed_overexposed_and_sharp():
+    # Underexposed dark image -> recommends Auto-CLAHE
+    dark = np.full((120, 120, 3), 25, dtype=np.uint8)
+    q_dark = assess_image_quality(dark)
+    assert q_dark["lighting_status"] == "UNDEREXPOSED"
+    assert q_dark["auto_clahe_recommended"] is True
+    assert len(q_dark["warnings"]) >= 1
+
+    # Overexposed bright image -> warns without CLAHE
+    bright = np.full((120, 120, 3), 240, dtype=np.uint8)
+    q_bright = assess_image_quality(bright)
+    assert q_bright["lighting_status"] == "OVEREXPOSED"
+    assert q_bright["auto_clahe_recommended"] is False
+
+    # High-contrast sharp checkerboard -> NORMAL & not blurry
+    checker = np.zeros((120, 120, 3), dtype=np.uint8)
+    checker[::2, ::2] = 220
+    checker[1::2, 1::2] = 220
+    q_sharp = assess_image_quality(checker)
+    assert q_sharp["lighting_status"] == "NORMAL"
+    assert q_sharp["is_blurry"] is False
+    assert q_sharp["sharpness_score"] > 100.0
+
+
+def test_evaluate_severity_and_action_dispositions(eval_fn=None):
+    if eval_fn is None:
+        from app.main import _evaluate_severity_and_action as eval_fn
+
+    # 0 defects -> PASS
+    r_pass = eval_fn((1000, 1000, 3), [])
+    assert r_pass["severity_grade"] == "NONE"
+    assert r_pass["recommended_action"] == "PASS"
+    assert r_pass["defect_coverage_pct"] == 0.0
+
+    # 1 small defect (0.25% area) -> LOW / REWORK
+    d_small = [DefectItem(defect_type="pitted_surface", confidence=0.72, box=BoundingBox(x1=10, y1=10, x2=60, y2=60))]
+    r_rework = eval_fn((1000, 1000, 3), d_small)
+    assert r_rework["severity_grade"] == "LOW"
+    assert r_rework["recommended_action"] == "REWORK"
+
+    # 1 medium defect (2.25% area) -> MEDIUM / REWORK
+    d_med = [DefectItem(defect_type="patches", confidence=0.80, box=BoundingBox(x1=0, y1=0, x2=150, y2=150))]
+    r_med = eval_fn((1000, 1000, 3), d_med)
+    assert r_med["severity_grade"] == "MEDIUM"
+    assert r_med["recommended_action"] == "REWORK"
+
+    # Large defect (25% area) -> CRITICAL / SCRAP
+    d_crit = [DefectItem(defect_type="scratches", confidence=0.95, box=BoundingBox(x1=0, y1=0, x2=500, y2=500))]
+    r_scrap = eval_fn((1000, 1000, 3), d_crit)
+    assert r_scrap["severity_grade"] == "CRITICAL"
+    assert r_scrap["recommended_action"] == "SCRAP"
+    assert r_scrap["defect_coverage_pct"] == 25.0

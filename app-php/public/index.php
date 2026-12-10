@@ -80,6 +80,16 @@ try {
             $controller->printReport();
             break;
 
+        case 'verify_certificate':
+            $controller = new InspectionController();
+            $controller->verifyCertificate();
+            break;
+
+        case 'api_compare_models':
+            $controller = new ModelController();
+            $controller->apiCompareModels();
+            break;
+
         case 'inspection':
             $controller = new InspectionController();
             $controller->index();

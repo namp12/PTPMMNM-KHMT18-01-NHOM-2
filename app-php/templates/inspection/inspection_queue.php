@@ -155,6 +155,11 @@ $totalPages = (int)($totalPages ?? 1);
                        class="qc-filter-pill <?= $status === 'PENDING' ? 'active' : '' ?>">
                         Chưa chấm (<?= (int)($stats['pending_count'] ?? 0) ?>)
                     </a>
+                    <a href="index.php?page=inspection&status=UNCERTAIN<?= $keyword !== '' ? '&keyword=' . urlencode($keyword) : '' ?>"
+                       class="qc-filter-pill <?= $status === 'UNCERTAIN' ? 'active' : '' ?>"
+                       title="Các dự đoán AI có confidence < 0.65 chưa được QC duyệt thủ công">
+                        <i class="bi bi-bullseye me-1"></i>Cần duyệt AI (<?= (int)($stats['uncertain_count'] ?? 0) ?>)
+                    </a>
                 </div>
                 <span class="font-mono small text-muted">Hiển thị <?= count($inspections) ?> / <?= $totalItems ?> bản ghi</span>
             </div>

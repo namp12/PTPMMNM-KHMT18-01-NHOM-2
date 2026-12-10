@@ -34,6 +34,7 @@ class InspectionController
         $dailyTrend = $this->productModel->getDailyTrend(14);
         $operatorStats = $this->productModel->getOperatorPerformance();
         $recentInspections = $this->productModel->getAll(null, null, 1, 5);
+        $heatmapData = $this->productModel->getSpatialDefectHeatmap(8, 6);
 
         require __DIR__ . '/../../templates/inspection/dashboard.php';
     }
@@ -64,8 +65,30 @@ class InspectionController
         $normalizedDefects = $this->productModel->getNormalizedDefects($id);
         $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
         $history = $this->historyModel->getByInspectionId($id);
+        $certSignature = SecurityHelper::signInspectionCertificate($inspection);
+        $diagnostics = $this->computeInspectionDiagnostics($inspection, $normalizedDefects, is_array($defects) ? $defects : []);
 
         require __DIR__ . '/../../templates/inspection/qc_certificate_print.php';
+    }
+
+    /**
+     * Xác thực chữ ký số HMAC-SHA256 trên Phiếu Kiểm Định QC (qua mã QR hoặc tra cứu mã chữ ký)
+     */
+    public function verifyCertificate(): void
+    {
+        AuthController::requireAuth();
+        $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
+        $sig = trim((string)($_GET['sig'] ?? $_POST['sig'] ?? ''));
+        $inspection = $id > 0 ? $this->productModel->getById($id) : null;
+        $isValid = ($inspection && $sig !== '')
+            ? SecurityHelper::verifyInspectionCertificate($inspection, $sig)
+            : null;
+
+        if ($isValid === false) {
+            SecurityHelper::logSecurityEvent('CERT_VERIFY_FAILED', "inspection_id={$id}");
+        }
+
+        require __DIR__ . '/../../templates/inspection/verify_certificate.php';
     }
 
     /**
@@ -805,9 +828,133 @@ class InspectionController
         $history = $this->historyModel->getByInspectionId($id);
         $normalizedDefects = $this->productModel->getNormalizedDefects($id);
         $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
+        $diagnostics = $this->computeInspectionDiagnostics($inspection, $normalizedDefects, is_array($defects) ? $defects : []);
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
 
         require __DIR__ . '/../../templates/inspection/inspection_review.php';
+    }
+
+    /**
+     * Tính toán chỉ số mức độ nghiêm trọng (% diện tích lỗi, khuyến nghị PASS/REWORK/SCRAP) & chất lượng ảnh
+     */
+    private function computeInspectionDiagnostics(array $inspection, array $normalizedDefects, array $rawDefects): array
+    {
+        $publicRoot = __DIR__ . '/../../public/';
+        $relStorage = preg_replace('#^storage/#', '', ltrim((string)($inspection['original_image'] ?? ''), '/')) ?? '';
+        $imgPath = SecurityHelper::resolvePathWithin($publicRoot . 'storage', $relStorage);
+
+        $w = 640;
+        $h = 640;
+        $meanBrightness = null;
+        $contrastStd = null;
+        $lightingStatus = 'NORMAL';
+
+        if ($imgPath !== null) {
+            $info = @getimagesize($imgPath);
+            if (is_array($info) && !empty($info[0]) && !empty($info[1])) {
+                $w = (int)$info[0];
+                $h = (int)$info[1];
+            }
+            if (function_exists('imagecreatefromstring')) {
+                $rawBytes = @file_get_contents($imgPath);
+                $im = $rawBytes ? @imagecreatefromstring($rawBytes) : false;
+                if ($im !== false) {
+                    $sampleW = 48;
+                    $sampleH = 48;
+                    $thumb = imagecreatetruecolor($sampleW, $sampleH);
+                    imagecopyresampled($thumb, $im, 0, 0, 0, 0, $sampleW, $sampleH, imagesx($im), imagesy($im));
+                    $vals = [];
+                    for ($yy = 0; $yy < $sampleH; $yy++) {
+                        for ($xx = 0; $xx < $sampleW; $xx++) {
+                            $rgb = imagecolorat($thumb, $xx, $yy);
+                            $r = ($rgb >> 16) & 0xFF;
+                            $g = ($rgb >> 8) & 0xFF;
+                            $b = $rgb & 0xFF;
+                            $vals[] = 0.299 * $r + 0.587 * $g + 0.114 * $b;
+                        }
+                    }
+                    imagedestroy($thumb);
+                    imagedestroy($im);
+                    $n = count($vals);
+                    if ($n > 0) {
+                        $mean = array_sum($vals) / $n;
+                        $var = 0.0;
+                        foreach ($vals as $v) {
+                            $var += ($v - $mean) * ($v - $mean);
+                        }
+                        $std = sqrt($var / $n);
+                        $meanBrightness = round($mean, 1);
+                        $contrastStd = round($std, 1);
+                        if ($mean < 60.0) {
+                            $lightingStatus = 'UNDEREXPOSED';
+                        } elseif ($mean > 220.0) {
+                            $lightingStatus = 'OVEREXPOSED';
+                        } elseif ($std > 3.0 && $std < 24.0) {
+                            $lightingStatus = 'LOW_CONTRAST';
+                        }
+                    }
+                }
+            }
+        }
+
+        $totalArea = max(1, $w * $h);
+        $defectArea = 0;
+        $activeCount = 0;
+
+        if (!empty($normalizedDefects)) {
+            foreach ($normalizedDefects as $nd) {
+                if (!empty($nd['is_false_positive'])) {
+                    continue;
+                }
+                $activeCount++;
+                $bx = max(0, (int)($nd['bbox_x2'] ?? 0) - (int)($nd['bbox_x1'] ?? 0));
+                $by = max(0, (int)($nd['bbox_y2'] ?? 0) - (int)($nd['bbox_y1'] ?? 0));
+                $defectArea += ($bx * $by) > 0 ? ($bx * $by) : max(0, (int)($nd['area_px'] ?? 0));
+            }
+        } elseif (!empty($rawDefects)) {
+            foreach ($rawDefects as $d) {
+                $activeCount++;
+                $box = $d['box'] ?? [];
+                $bx = max(0, (int)($box['x2'] ?? 0) - (int)($box['x1'] ?? 0));
+                $by = max(0, (int)($box['y2'] ?? 0) - (int)($box['y1'] ?? 0));
+                $defectArea += $bx * $by;
+            }
+        }
+
+        if (($inspection['final_status'] ?? '') === 'OK') {
+            $activeCount = 0;
+            $defectArea = 0;
+        }
+
+        $coveragePct = round(min(100.0, ($defectArea / $totalArea) * 100.0), 2);
+        if ($activeCount === 0 && ($inspection['final_status'] ?? '') !== 'DEFECT') {
+            $grade = 'NONE';
+            $action = 'PASS';
+        } elseif ($coveragePct >= 15.0 || $activeCount >= 4) {
+            $grade = 'CRITICAL';
+            $action = 'SCRAP';
+        } elseif ($coveragePct >= 5.0 || $activeCount >= 2) {
+            $grade = 'HIGH';
+            $action = 'SCRAP';
+        } elseif ($coveragePct >= 1.5) {
+            $grade = 'MEDIUM';
+            $action = 'REWORK';
+        } else {
+            $grade = 'LOW';
+            $action = 'REWORK';
+        }
+
+        return [
+            'width'               => $w,
+            'height'              => $h,
+            'active_defect_count' => $activeCount,
+            'coverage_pct'        => $coveragePct,
+            'severity_grade'      => $grade,
+            'recommended_action'  => $action,
+            'mean_brightness'     => $meanBrightness,
+            'contrast_std'        => $contrastStd,
+            'lighting_status'     => $lightingStatus,
+        ];
     }
 }

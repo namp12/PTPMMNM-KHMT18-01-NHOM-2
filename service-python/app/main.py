@@ -14,12 +14,13 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 
 from app.config import config
-from app.schemas import InspectResponse, HealthResponse, InspectBase64Request
+from app.schemas import InspectResponse, HealthResponse, InspectBase64Request, ImageQualityReport
 from app.preprocess import (
     decode_image_bytes,
     decode_base64_image,
     encode_image_to_base64,
-    enhance_contrast_clahe
+    enhance_contrast_clahe,
+    assess_image_quality,
 )
 from app.detector import SurfaceDefectDetector
 
@@ -109,6 +110,40 @@ AI_STATS = {
     "total_latency_ms": 0.0,
     "class_counts": {},
 }
+
+
+def _evaluate_severity_and_action(image_shape: tuple, defects: list) -> dict:
+    """Tính tỷ lệ diện tích lỗi, phân hạng mức độ nghiêm trọng và khuyến nghị xử lý (PASS / REWORK / SCRAP)."""
+    h, w = image_shape[:2]
+    total_area = max(1, int(h) * int(w))
+    defect_area = sum(
+        max(0, min(w, d.box.x2) - max(0, d.box.x1)) * max(0, min(h, d.box.y2) - max(0, d.box.y1))
+        for d in defects
+    )
+    coverage_pct = round(min(100.0, (defect_area / total_area) * 100.0), 2)
+    count = len(defects)
+
+    if count == 0:
+        grade = "NONE"
+        action = "PASS"
+    elif coverage_pct >= 15.0 or count >= 4:
+        grade = "CRITICAL"
+        action = "SCRAP"
+    elif coverage_pct >= 5.0 or count >= 2:
+        grade = "HIGH"
+        action = "SCRAP"
+    elif coverage_pct >= 1.5:
+        grade = "MEDIUM"
+        action = "REWORK"
+    else:
+        grade = "LOW"
+        action = "REWORK"
+
+    return {
+        "defect_coverage_pct": coverage_pct,
+        "severity_grade": grade,
+        "recommended_action": action,
+    }
 
 
 def _record_inference_telemetry(product_code: str, defects: list, processing_time_ms: float) -> None:
@@ -334,8 +369,20 @@ async def inspect_surface(
                 "Không thể giải mã tệp ảnh. Tệp có thể bị hỏng hoặc sai cấu trúc."
             )
 
-        if enhance_contrast:
+        quality_raw = assess_image_quality(image)
+        apply_clahe = bool(enhance_contrast or quality_raw["auto_clahe_recommended"])
+        if apply_clahe:
             image = enhance_contrast_clahe(image)
+
+        quality_report = ImageQualityReport(
+            sharpness_score=quality_raw["sharpness_score"],
+            mean_brightness=quality_raw["mean_brightness"],
+            contrast_std=quality_raw["contrast_std"],
+            is_blurry=quality_raw["is_blurry"],
+            lighting_status=quality_raw["lighting_status"],
+            clahe_applied=apply_clahe,
+            warnings=quality_raw["warnings"],
+        )
 
         if tiled_inference:
             defects, annotated_image = detector.detect_tiled(image, conf_threshold=confidence_threshold)
@@ -345,6 +392,7 @@ async def inspect_surface(
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
+        sev = _evaluate_severity_and_action(image.shape, defects)
 
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
         processing_time = round((time.time() - start_time) * 1000, 2)
@@ -357,6 +405,10 @@ async def inspect_surface(
             status=final_status,
             defect_count=defect_count,
             max_confidence=round(max_conf, 4),
+            severity_grade=sev["severity_grade"],
+            defect_coverage_pct=sev["defect_coverage_pct"],
+            recommended_action=sev["recommended_action"],
+            image_quality=quality_report,
             defects=defects,
             annotated_image_base64=annotated_b64,
             model_version=active_model_ver,
@@ -416,8 +468,20 @@ async def inspect_surface_base64(payload: InspectBase64Request):
                 "Không thể giải mã dữ liệu Base64 thành ảnh hợp lệ."
             )
 
-        if payload.enhance_contrast:
+        quality_raw = assess_image_quality(image)
+        apply_clahe = bool(payload.enhance_contrast or quality_raw["auto_clahe_recommended"])
+        if apply_clahe:
             image = enhance_contrast_clahe(image)
+
+        quality_report = ImageQualityReport(
+            sharpness_score=quality_raw["sharpness_score"],
+            mean_brightness=quality_raw["mean_brightness"],
+            contrast_std=quality_raw["contrast_std"],
+            is_blurry=quality_raw["is_blurry"],
+            lighting_status=quality_raw["lighting_status"],
+            clahe_applied=apply_clahe,
+            warnings=quality_raw["warnings"],
+        )
 
         if payload.tiled_inference:
             defects, annotated_image = detector.detect_tiled(image, conf_threshold=payload.confidence_threshold)
@@ -426,6 +490,7 @@ async def inspect_surface_base64(payload: InspectBase64Request):
         defect_count = len(defects)
         final_status = "DEFECT" if defect_count > 0 else "OK"
         max_conf = max([d.confidence for d in defects], default=0.0)
+        sev = _evaluate_severity_and_action(image.shape, defects)
 
         annotated_b64 = encode_image_to_base64(annotated_image) if annotated_image is not None else None
         processing_time = round((time.time() - start_time) * 1000, 2)
@@ -438,6 +503,10 @@ async def inspect_surface_base64(payload: InspectBase64Request):
             status=final_status,
             defect_count=defect_count,
             max_confidence=round(max_conf, 4),
+            severity_grade=sev["severity_grade"],
+            defect_coverage_pct=sev["defect_coverage_pct"],
+            recommended_action=sev["recommended_action"],
+            image_quality=quality_report,
             defects=defects,
             annotated_image_base64=annotated_b64,
             model_version=active_model_ver,
@@ -452,6 +521,88 @@ async def inspect_surface_base64(payload: InspectBase64Request):
             "image_base64",
             "Không thể giải mã hoặc xử lý ảnh Base64."
         )
+
+
+@app.get("/v1/models/list", dependencies=[Depends(verify_api_key)])
+def list_available_models():
+    """Liệt kê các tệp trọng số .pt hiện có trong thư mục models/ phục vụ nạp nóng & so sánh A/B."""
+    models_root = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models"))
+    items = []
+    if os.path.isdir(models_root):
+        for fn in sorted(os.listdir(models_root)):
+            full = os.path.join(models_root, fn)
+            if fn.endswith(".pt") and os.path.isfile(full):
+                items.append({
+                    "filename": fn,
+                    "size_mb": round(os.path.getsize(full) / (1024 * 1024), 2),
+                    "is_active": os.path.basename(detector.model_path) == fn,
+                })
+    return {"success": True, "active_model": os.path.basename(detector.model_path), "models": items}
+
+
+@app.post("/v1/compare-models", dependencies=[Depends(verify_api_key)])
+async def compare_models(
+    file: UploadFile = File(...),
+    model_a: str = Form(...),
+    model_b: str = Form(...),
+    confidence_threshold: Optional[float] = Form(default=0.45),
+):
+    """Chạy đối chứng A/B hai tệp trọng số .pt trên cùng một ảnh bề mặt để đánh giá trực quan."""
+    if confidence_threshold is not None and not (0.05 <= confidence_threshold <= 0.99):
+        return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "INVALID_RANGE", "confidence_threshold", "Ngưỡng tin cậy phải từ 0.05 đến 0.99.")
+
+    raw = await file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(raw) == 0 or len(raw) > config.MAX_UPLOAD_BYTES:
+        return _error_response(status.HTTP_400_BAD_REQUEST, "INVALID_FILE", "file", "Tệp ảnh rỗng hoặc vượt giới hạn dung lượng.")
+    image = decode_image_bytes(raw)
+    if image is None:
+        return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "UNDECODABLE_IMAGE", "file", "Không thể giải mã tệp ảnh.")
+
+    models_root = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models"))
+
+    def _resolve_pt(name: str) -> Optional[str]:
+        cand = os.path.realpath(os.path.join(models_root, os.path.basename(name)))
+        if os.path.commonpath([models_root, cand]) == models_root and os.path.isfile(cand) and cand.endswith(".pt"):
+            return cand
+        return None
+
+    path_a = _resolve_pt(model_a)
+    path_b = _resolve_pt(model_b)
+    if not path_a or not path_b:
+        return _error_response(status.HTTP_404_NOT_FOUND, "MODEL_NOT_FOUND", "model_a", "Không tìm thấy tệp trọng số .pt hợp lệ trong models/.")
+
+    quality_raw = assess_image_quality(image)
+    if quality_raw["auto_clahe_recommended"]:
+        image = enhance_contrast_clahe(image)
+
+    def _run_single(pt_path: str) -> dict:
+        temp_det = SurfaceDefectDetector(model_path=pt_path)
+        t0 = time.time()
+        defects, annotated = temp_det.detect(image, conf_threshold=confidence_threshold)
+        ms = round((time.time() - t0) * 1000, 2)
+        sev = _evaluate_severity_and_action(image.shape, defects)
+        return {
+            "model": os.path.basename(pt_path),
+            "model_loaded": temp_det.is_real_yolo,
+            "status": "DEFECT" if defects else "OK",
+            "defect_count": len(defects),
+            "max_confidence": round(max([d.confidence for d in defects], default=0.0), 4),
+            "severity_grade": sev["severity_grade"],
+            "recommended_action": sev["recommended_action"],
+            "defect_coverage_pct": sev["defect_coverage_pct"],
+            "processing_time_ms": ms,
+            "defects": [d.model_dump() for d in defects],
+            "annotated_image_base64": encode_image_to_base64(annotated) if annotated is not None else None,
+        }
+
+    res_a = _run_single(path_a)
+    res_b = _run_single(path_b)
+    return {
+        "success": True,
+        "image_quality": quality_raw,
+        "model_a": res_a,
+        "model_b": res_b,
+    }
 
 
 @app.post("/v1/models/reload", dependencies=[Depends(verify_api_key)])
@@ -505,29 +656,16 @@ async def analyze_severity(
         image = enhance_contrast_clahe(image)
 
     h, w = image.shape[:2]
-    total_area = max(1, h * w)
     defects, _ = detector.detect(image, conf_threshold=confidence_threshold)
-
-    defect_area = sum(max(0, (d.box.x2 - d.box.x1) * (d.box.y2 - d.box.y1)) for d in defects)
-    coverage_pct = round(min(100.0, (defect_area / total_area) * 100.0), 2)
-
-    if len(defects) == 0:
-        grade = "NONE"
-    elif coverage_pct >= 15.0 or len(defects) >= 4:
-        grade = "CRITICAL"
-    elif coverage_pct >= 5.0 or len(defects) >= 2:
-        grade = "HIGH"
-    elif coverage_pct >= 1.5:
-        grade = "MEDIUM"
-    else:
-        grade = "LOW"
+    sev = _evaluate_severity_and_action(image.shape, defects)
 
     return {
         "success": True,
         "image_size": {"width": w, "height": h},
         "defect_count": len(defects),
-        "defect_coverage_pct": coverage_pct,
-        "severity_grade": grade,
+        "defect_coverage_pct": sev["defect_coverage_pct"],
+        "severity_grade": sev["severity_grade"],
+        "recommended_action": sev["recommended_action"],
         "defects": [d.model_dump() for d in defects],
     }
 

@@ -582,4 +582,50 @@ class SecurityHelper
         }
         return $logs;
     }
+
+    /**
+     * Lấy khóa bí mật HMAC dùng để ký chống giả mạo Phiếu Kiểm Định QC
+     */
+    private static function getCertificateSigningKey(): string
+    {
+        $envKey = trim((string)(getenv('CERT_SIGNING_SECRET') ?: getenv('AI_API_KEY') ?: ''));
+        if ($envKey !== '') {
+            return $envKey;
+        }
+        $keyFile = self::getPrivateSecurityDir() . DIRECTORY_SEPARATOR . 'cert_hmac.key';
+        if (is_file($keyFile)) {
+            $saved = trim((string)@file_get_contents($keyFile));
+            if (strlen($saved) >= 32) {
+                return $saved;
+            }
+        }
+        $generated = bin2hex(random_bytes(32));
+        @file_put_contents($keyFile, $generated, LOCK_EX);
+        return $generated;
+    }
+
+    /**
+     * Ký số HMAC-SHA256 cho biên bản kiểm định bề mặt (chống chỉnh sửa kết quả in giấy)
+     */
+    public static function signInspectionCertificate(array $inspection): string
+    {
+        $canonical = implode('|', [
+            (int)($inspection['id'] ?? 0),
+            (string)($inspection['product_code'] ?? ''),
+            (string)($inspection['batch_no'] ?? ''),
+            (string)($inspection['final_status'] ?? ''),
+            (int)($inspection['defect_count'] ?? 0),
+            (string)($inspection['created_at'] ?? ''),
+        ]);
+        return substr(hash_hmac('sha256', $canonical, self::getCertificateSigningKey()), 0, 24);
+    }
+
+    public static function verifyInspectionCertificate(array $inspection, string $signature): bool
+    {
+        if ($signature === '' || strlen($signature) !== 24) {
+            return false;
+        }
+        $expected = self::signInspectionCertificate($inspection);
+        return hash_equals($expected, strtolower(trim($signature)));
+    }
 }

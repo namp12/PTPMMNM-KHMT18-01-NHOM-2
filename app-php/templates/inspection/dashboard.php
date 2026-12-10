@@ -6,6 +6,7 @@ $operatorStats = $operatorStats ?? [];
 $recentInspections = $recentInspections ?? [];
 $batchSummary = $batchSummary ?? [];
 $defectStats = $defectStats ?? [];
+$heatmapData = $heatmapData ?? ['cols' => 8, 'rows' => 6, 'grid' => array_fill(0, 6, array_fill(0, 8, 0)), 'max_cell' => 0, 'total_boxes' => 0, 'hotspot_label' => 'Chưa có dữ liệu'];
 ?>
 
 <div x-data="{ chartMode: 'bar' }">
@@ -227,6 +228,75 @@ $defectStats = $defectStats ?? [];
         </div>
     </div>
 
+    <!-- Row 2.5: Spatial Defect Heatmap (2D Surface Grid) + SPC Control Chart (p-Chart) -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+            <div class="qc-card h-100">
+                <div class="qc-card-header flex-wrap gap-2">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-grid-3x3-gap-fill text-danger"></i>
+                        <span>Bản đồ nhiệt vị trí khuyết tật (Spatial Heatmap)</span>
+                    </h2>
+                    <span class="status-pill status-defect font-mono"><?= (int)($heatmapData['total_boxes'] ?? 0) ?> vùng lỗi</span>
+                </div>
+                <div class="qc-card-body">
+                    <div class="d-flex justify-content-between align-items-center small text-muted mb-2 font-mono">
+                        <span>&larr; Mép trái băng chuyền</span>
+                        <span>Điểm nóng: <strong class="text-danger"><?= htmlspecialchars((string)($heatmapData['hotspot_label'] ?? ''), ENT_QUOTES, 'UTF-8') ?></strong></span>
+                        <span>Mép phải &rarr;</span>
+                    </div>
+                    <?php
+                        $hmGrid = $heatmapData['grid'] ?? [];
+                        $hmMax = max(1, (int)($heatmapData['max_cell'] ?? 1));
+                    ?>
+                    <div class="p-2 rounded-3 border" style="background: var(--qc-surface-subtle);">
+                        <?php foreach ($hmGrid as $rIdx => $rowCells): ?>
+                            <div class="d-flex gap-1 mb-1">
+                                <?php foreach ($rowCells as $cIdx => $cnt): ?>
+                                    <?php
+                                        $ratio = ((int)$cnt) / $hmMax;
+                                        $alpha = (int)$cnt === 0 ? 0.06 : round(0.18 + 0.78 * $ratio, 2);
+                                        $bg = (int)$cnt === 0
+                                            ? "rgba(148, 163, 184, {$alpha})"
+                                            : ($ratio >= 0.65 ? "rgba(220, 38, 38, {$alpha})" : "rgba(234, 88, 12, {$alpha})");
+                                        $fg = $ratio >= 0.5 && (int)$cnt > 0 ? '#ffffff' : 'inherit';
+                                    ?>
+                                    <div class="flex-fill text-center rounded-2 py-2 font-mono small fw-semibold"
+                                         style="background: <?= $bg ?>; color: <?= $fg ?>; font-size: 0.76rem; transition: transform .12s;"
+                                         title="Vùng [Hàng <?= $rIdx + 1 ?>, Cột <?= $cIdx + 1 ?>]: <?= (int)$cnt ?> khuyết tật">
+                                        <?= (int)$cnt ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2 small text-muted">
+                        <span>Phát hiện lệch trục con lăn / vùng mài mòn lặp lại theo tọa độ (cx, cy).</span>
+                        <span class="font-mono" style="font-size: 0.72rem;">Thấp &rarr; Cao</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="qc-card h-100">
+                <div class="qc-card-header flex-wrap gap-2">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-sliders2-vertical text-warning"></i>
+                        <span>Biểu đồ Kiểm soát Chất lượng SPC (p-Chart · 3&sigma; UCL)</span>
+                    </h2>
+                    <span class="status-pill status-neutral font-mono">Statistical Process Control</span>
+                </div>
+                <div class="qc-card-body">
+                    <canvas id="spcControlChart" style="max-height: 235px;"></canvas>
+                    <div class="small text-muted mt-2">
+                        Đường đứt nét đỏ biểu diễn giới hạn kiểm soát trên <strong>UCL = p&#772; + 3&sigma;</strong>; điểm vượt UCL cảnh báo dây chuyền mất ổn định thống kê.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Row 3: Batch Performance + Operator Activity -->
     <div class="row g-4">
         <div class="col-lg-7">
@@ -344,6 +414,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let batchChart = null;
     let defectChart = null;
     let trendChart = null;
+    let spcChart = null;
 
     const renderBatchChart = () => {
         const ctx = document.getElementById('batchQualityChart');
@@ -437,6 +508,76 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     };
 
+    const renderSpcChart = () => {
+        const ctx = document.getElementById('spcControlChart');
+        if (!ctx) return;
+        if (spcChart) spcChart.destroy();
+        const pal = getPalette();
+
+        const validDays = trendData.filter(r => Number(r.total_scanned) > 0);
+        const labels = validDays.length ? validDays.map(r => r.inspection_date) : ['Chưa có dữ liệu'];
+        const totalFailed = validDays.reduce((s, r) => s + Number(r.failed_count || 0), 0);
+        const totalScanned = validDays.reduce((s, r) => s + Number(r.total_scanned || 0), 0);
+        const pBar = totalScanned > 0 ? (totalFailed / totalScanned) : 0;
+
+        const pSeries = validDays.length
+            ? validDays.map(r => +((Number(r.failed_count || 0) / Math.max(1, Number(r.total_scanned))) * 100).toFixed(2))
+            : [0];
+        const clSeries = validDays.length ? validDays.map(() => +(pBar * 100).toFixed(2)) : [0];
+        const uclSeries = validDays.length
+            ? validDays.map(r => {
+                const n = Math.max(1, Number(r.total_scanned));
+                const sigma = Math.sqrt((pBar * (1 - pBar)) / n);
+                return +(Math.min(100, (pBar + 3 * sigma) * 100)).toFixed(2);
+            })
+            : [0];
+
+        spcChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Tỷ lệ lỗi p (%)',
+                        data: pSeries,
+                        borderColor: '#0284c7',
+                        backgroundColor: 'rgba(2, 132, 199, 0.12)',
+                        fill: false,
+                        tension: 0.25,
+                        pointRadius: 4,
+                        pointBackgroundColor: pSeries.map((v, i) => (v > uclSeries[i] && uclSeries[i] > 0) ? '#dc2626' : '#0284c7')
+                    },
+                    {
+                        label: 'Trung tâm CL (p̄)',
+                        data: clSeries,
+                        borderColor: '#059669',
+                        borderDash: [4, 4],
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        fill: false
+                    },
+                    {
+                        label: 'Ngưỡng cảnh báo UCL (3σ)',
+                        data: uclSeries,
+                        borderColor: '#dc2626',
+                        borderDash: [6, 4],
+                        borderWidth: 1.8,
+                        pointRadius: 0,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { position: 'bottom', labels: { color: pal.text, boxWidth: 12, usePointStyle: true } } },
+                scales: {
+                    x: { ticks: { color: pal.text }, grid: { display: false } },
+                    y: { beginAtZero: true, ticks: { color: pal.text, callback: v => v + '%' }, grid: { color: pal.grid } }
+                }
+            }
+        });
+    };
+
     let currentDefectMode = 'bar';
     const origRenderDefect = window.renderDefectChart;
     window.renderDefectChart = (mode) => {
@@ -447,12 +588,14 @@ document.addEventListener('DOMContentLoaded', () => {
     renderBatchChart();
     window.renderDefectChart('bar');
     renderTrendChart();
+    renderSpcChart();
 
     window.addEventListener('qc-theme-changed', () => {
         Chart.defaults.color = getPalette().text;
         renderBatchChart();
         window.renderDefectChart(currentDefectMode);
         renderTrendChart();
+        renderSpcChart();
     });
 });
 </script>

@@ -123,4 +123,60 @@ class ModelRegistryModel
             return [];
         }
     }
+
+    /**
+     * Lấy danh sách mẫu bất định (confidence thấp, chưa được QC duyệt thủ công) để ưu tiên gán nhãn
+     */
+    public function getUncertainInspections(float $threshold = 0.65, int $limit = 15): array
+    {
+        try {
+            $stmt = $this->db->prepare("
+                SELECT i.id, i.product_code, i.batch_no, i.original_image, i.result_image,
+                       i.final_status, i.defect_count, i.confidence_score, i.model_version, i.created_at,
+                       COALESCE(
+                           (SELECT MIN(d.confidence) FROM inspection_defects d WHERE d.inspection_id = i.id AND d.is_false_positive = 0),
+                           i.confidence_score
+                       ) AS min_confidence
+                FROM inspections i
+                WHERE i.reviewed_by IS NULL
+                  AND i.final_status = 'DEFECT'
+                  AND (
+                      (i.confidence_score IS NOT NULL AND i.confidence_score > 0 AND i.confidence_score < :thresh1)
+                      OR EXISTS (
+                          SELECT 1 FROM inspection_defects d2
+                          WHERE d2.inspection_id = i.id AND d2.is_false_positive = 0 AND d2.confidence < :thresh2
+                      )
+                  )
+                ORDER BY min_confidence ASC, i.created_at DESC
+                LIMIT :limit
+            ");
+            $stmt->bindValue(':thresh1', $threshold);
+            $stmt->bindValue(':thresh2', $threshold);
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            try {
+                $fallback = $this->db->prepare("
+                    SELECT id, product_code, batch_no, original_image, result_image,
+                           final_status, defect_count, confidence_score, model_version, created_at,
+                           confidence_score AS min_confidence
+                    FROM inspections
+                    WHERE reviewed_by IS NULL
+                      AND final_status = 'DEFECT'
+                      AND confidence_score IS NOT NULL
+                      AND confidence_score > 0
+                      AND confidence_score < :thresh
+                    ORDER BY confidence_score ASC, created_at DESC
+                    LIMIT :limit
+                ");
+                $fallback->bindValue(':thresh', $threshold);
+                $fallback->bindValue(':limit', $limit, PDO::PARAM_INT);
+                $fallback->execute();
+                return $fallback->fetchAll();
+            } catch (\Throwable $e2) {
+                return [];
+            }
+        }
+    }
 }

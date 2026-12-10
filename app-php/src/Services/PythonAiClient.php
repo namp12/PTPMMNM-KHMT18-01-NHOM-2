@@ -235,4 +235,100 @@ class PythonAiClient
         }
         return ['success' => false, 'state' => ['status' => 'offline', 'message' => 'Không kết nối được Python AI Service.']];
     }
+
+    /**
+     * Lấy danh sách mẫu bất định (confidence thấp) thời gian thực từ Python FastAPI
+     */
+    public function getUncertaintySamples(float $threshold = 0.65, int $limit = 20): array
+    {
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $this->apiKey;
+        }
+        $qs = http_build_query(['threshold' => $threshold, 'limit' => $limit]);
+        $ch = curl_init("{$this->baseUrl}/v1/uncertainty-samples?{$qs}");
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 4,
+            CURLOPT_HTTPHEADER     => $headers,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($raw !== false && $code === 200) {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+        return ['count' => 0, 'threshold' => $threshold, 'samples' => []];
+    }
+
+    /**
+     * Liệt kê các tệp trọng số .pt sẵn có trong thư mục models/ của dịch vụ AI
+     */
+    public function listAvailableWeights(): array
+    {
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $this->apiKey;
+        }
+        $ch = curl_init("{$this->baseUrl}/v1/models/list");
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 4,
+            CURLOPT_HTTPHEADER     => $headers,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($raw !== false && $code === 200) {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded) && !empty($decoded['models'])) {
+                return $decoded['models'];
+            }
+        }
+        return [];
+    }
+
+    /**
+     * Chạy so sánh đối chứng A/B hai mô hình .pt trên cùng 1 tệp ảnh bề mặt
+     */
+    public function compareModels(string $imagePath, string $modelA, string $modelB, float $threshold = 0.45): array
+    {
+        if (!is_file($imagePath)) {
+            return ['success' => false, 'error' => 'Không tìm thấy tệp ảnh đối chứng.'];
+        }
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $this->apiKey;
+        }
+        $mimeType = mime_content_type($imagePath) ?: 'image/jpeg';
+        $ch = curl_init("{$this->baseUrl}/v1/compare-models");
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => [
+                'file'                 => new CURLFile($imagePath, $mimeType, basename($imagePath)),
+                'model_a'              => basename($modelA),
+                'model_b'              => basename($modelB),
+                'confidence_threshold' => (string)$threshold,
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_HTTPHEADER     => $headers,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        if ($raw === false || $code < 200 || $code >= 300 || !is_array($decoded)) {
+            return ['success' => false, 'error' => $decoded['detail'] ?? ($err ?: "HTTP {$code}")];
+        }
+        return $decoded;
+    }
 }

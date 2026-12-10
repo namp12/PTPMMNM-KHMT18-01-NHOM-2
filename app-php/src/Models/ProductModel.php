@@ -29,7 +29,9 @@ class ProductModel
                 WHERE 1=1";
         $params = [];
 
-        if ($status && in_array($status, ['OK', 'DEFECT', 'PENDING'])) {
+        if ($status === 'UNCERTAIN') {
+            $sql .= " AND i.final_status = 'DEFECT' AND i.reviewed_by IS NULL AND i.confidence_score IS NOT NULL AND i.confidence_score > 0 AND i.confidence_score < 0.65";
+        } elseif ($status && in_array($status, ['OK', 'DEFECT', 'PENDING'], true)) {
             $sql .= " AND i.final_status = :status";
             $params[':status'] = $status;
         }
@@ -60,7 +62,9 @@ class ProductModel
         $sql = "SELECT COUNT(*) FROM inspections WHERE 1=1";
         $params = [];
 
-        if ($status && in_array($status, ['OK', 'DEFECT', 'PENDING'])) {
+        if ($status === 'UNCERTAIN') {
+            $sql .= " AND final_status = 'DEFECT' AND reviewed_by IS NULL AND confidence_score IS NOT NULL AND confidence_score > 0 AND confidence_score < 0.65";
+        } elseif ($status && in_array($status, ['OK', 'DEFECT', 'PENDING'], true)) {
             $sql .= " AND final_status = :status";
             $params[':status'] = $status;
         }
@@ -273,7 +277,8 @@ class ProductModel
                 COUNT(*) AS total,
                 SUM(CASE WHEN final_status = 'OK' THEN 1 ELSE 0 END) AS ok_count,
                 SUM(CASE WHEN final_status = 'DEFECT' THEN 1 ELSE 0 END) AS defect_count,
-                SUM(CASE WHEN final_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count
+                SUM(CASE WHEN final_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count,
+                SUM(CASE WHEN final_status = 'DEFECT' AND reviewed_by IS NULL AND confidence_score IS NOT NULL AND confidence_score > 0 AND confidence_score < 0.65 THEN 1 ELSE 0 END) AS uncertain_count
             FROM inspections
         ");
         $res = $stmt->fetch();
@@ -290,12 +295,13 @@ class ProductModel
         }
 
         return [
-            'total'          => $total,
-            'ok_count'       => $ok,
-            'defect_count'   => (int)($res['defect_count'] ?? 0),
-            'pending_count'  => (int)($res['pending_count'] ?? 0),
-            'pass_rate'      => $total > 0 ? round(($ok / $total) * 100, 1) : 0.0,
-            'avg_latency_ms' => $avgLatency,
+            'total'           => $total,
+            'ok_count'        => $ok,
+            'defect_count'    => (int)($res['defect_count'] ?? 0),
+            'pending_count'   => (int)($res['pending_count'] ?? 0),
+            'uncertain_count' => (int)($res['uncertain_count'] ?? 0),
+            'pass_rate'       => $total > 0 ? round(($ok / $total) * 100, 1) : 0.0,
+            'avg_latency_ms'  => $avgLatency,
         ];
     }
 
@@ -422,5 +428,117 @@ class ProductModel
         } catch (\Throwable $e) {
             return false;
         }
+    }
+
+    /**
+     * Tính Bản đồ nhiệt vị trí khuyết tật 2D (Spatial Defect Heatmap cols x rows) trên bề mặt sản phẩm
+     */
+    public function getSpatialDefectHeatmap(int $cols = 8, int $rows = 6): array
+    {
+        $cols = max(2, min(16, $cols));
+        $rows = max(2, min(16, $rows));
+        $grid = array_fill(0, $rows, array_fill(0, $cols, 0));
+        $totalBoxes = 0;
+        $publicRoot = realpath(__DIR__ . '/../../public') ?: (__DIR__ . '/../../public');
+        $dimCache = [];
+
+        $resolveDims = static function (string $relPath) use ($publicRoot, &$dimCache): array {
+            if (isset($dimCache[$relPath])) {
+                return $dimCache[$relPath];
+            }
+            $dims = [640, 640];
+            $clean = ltrim(str_replace('\\', '/', $relPath), '/');
+            $full = $publicRoot . DIRECTORY_SEPARATOR . $clean;
+            if ($clean !== '' && is_file($full)) {
+                $info = @getimagesize($full);
+                if (is_array($info) && !empty($info[0]) && !empty($info[1])) {
+                    $dims = [(int)$info[0], (int)$info[1]];
+                }
+            }
+            $dimCache[$relPath] = $dims;
+            return $dims;
+        };
+
+        try {
+            $stmt = $this->db->query("
+                SELECT d.bbox_x1, d.bbox_y1, d.bbox_x2, d.bbox_y2, i.original_image
+                FROM inspection_defects d
+                INNER JOIN inspections i ON i.id = d.inspection_id
+                WHERE d.is_false_positive = 0 AND i.final_status = 'DEFECT'
+                ORDER BY d.id DESC
+                LIMIT 500
+            ");
+            $rowsData = $stmt->fetchAll();
+            foreach ($rowsData as $r) {
+                [$w, $h] = $resolveDims((string)($r['original_image'] ?? ''));
+                $cx = (((float)$r['bbox_x1'] + (float)$r['bbox_x2']) * 0.5) / max(1, $w);
+                $cy = (((float)$r['bbox_y1'] + (float)$r['bbox_y2']) * 0.5) / max(1, $h);
+                $cIdx = max(0, min($cols - 1, (int)floor(max(0.0, min(0.9999, $cx)) * $cols)));
+                $rIdx = max(0, min($rows - 1, (int)floor(max(0.0, min(0.9999, $cy)) * $rows)));
+                $grid[$rIdx][$cIdx]++;
+                $totalBoxes++;
+            }
+        } catch (\Throwable $e) {
+            // Fallback đọc từ JSON defect_details nếu chưa có bảng inspection_defects
+        }
+
+        if ($totalBoxes === 0) {
+            try {
+                $stmt = $this->db->query("
+                    SELECT original_image, defect_details
+                    FROM inspections
+                    WHERE final_status = 'DEFECT' AND defect_details IS NOT NULL
+                    ORDER BY id DESC
+                    LIMIT 300
+                ");
+                foreach ($stmt->fetchAll() as $r) {
+                    $list = json_decode((string)$r['defect_details'], true);
+                    if (!is_array($list)) {
+                        continue;
+                    }
+                    [$w, $h] = $resolveDims((string)($r['original_image'] ?? ''));
+                    foreach ($list as $d) {
+                        $b = $d['box'] ?? null;
+                        if (!is_array($b)) {
+                            continue;
+                        }
+                        $cx = (((float)($b['x1'] ?? 0) + (float)($b['x2'] ?? 0)) * 0.5) / max(1, $w);
+                        $cy = (((float)($b['y1'] ?? 0) + (float)($b['y2'] ?? 0)) * 0.5) / max(1, $h);
+                        $cIdx = max(0, min($cols - 1, (int)floor(max(0.0, min(0.9999, $cx)) * $cols)));
+                        $rIdx = max(0, min($rows - 1, (int)floor(max(0.0, min(0.9999, $cy)) * $rows)));
+                        $grid[$rIdx][$cIdx]++;
+                        $totalBoxes++;
+                    }
+                }
+            } catch (\Throwable $e2) {
+                // Ignore
+            }
+        }
+
+        $maxCell = 0;
+        $hotR = 0;
+        $hotC = 0;
+        for ($r = 0; $r < $rows; $r++) {
+            for ($c = 0; $c < $cols; $c++) {
+                if ($grid[$r][$c] > $maxCell) {
+                    $maxCell = $grid[$r][$c];
+                    $hotR = $r;
+                    $hotC = $c;
+                }
+            }
+        }
+
+        $xZone = $hotC < ($cols / 3) ? 'Mép trái' : ($hotC >= (2 * $cols / 3) ? 'Mép phải' : 'Tâm ngang');
+        $yZone = $hotR < ($rows / 3) ? 'Đầu tấm' : ($hotR >= (2 * $rows / 3) ? 'Cuối tấm' : 'Giữa tấm');
+
+        return [
+            'cols'          => $cols,
+            'rows'          => $rows,
+            'grid'          => $grid,
+            'max_cell'      => $maxCell,
+            'total_boxes'   => $totalBoxes,
+            'hotspot_cell'  => ['row' => $hotR, 'col' => $hotC],
+            'hotspot_label' => $maxCell > 0 ? "{$yZone} · {$xZone} (Ô [" . ($hotR + 1) . "," . ($hotC + 1) . "])" : 'Chưa có điểm nóng',
+        ];
     }
 }

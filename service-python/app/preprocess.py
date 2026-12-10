@@ -132,3 +132,79 @@ def enhance_contrast_clahe(image: np.ndarray) -> np.ndarray:
     limg = cv2.merge((cl, a, b))
     enhanced = cv2.cvtColor(limg, cv2.COLOR_LAB2BGR)
     return enhanced
+
+
+def assess_image_quality(image: np.ndarray) -> dict:
+    """
+    Đánh giá chất lượng quang học ảnh đầu vào (độ sắc nét Laplacian, độ phơi sáng, độ tương phản)
+    và đề xuất tự động bật CLAHE khi ảnh thiếu sáng hoặc tương phản thấp.
+    """
+    if image is None or image.size == 0:
+        return {
+            "sharpness_score": 0.0,
+            "mean_brightness": 0.0,
+            "contrast_std": 0.0,
+            "is_blurry": False,
+            "lighting_status": "NORMAL",
+            "auto_clahe_recommended": False,
+            "warnings": [],
+        }
+
+    if image.ndim == 3:
+        if cv2 is not None:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        else:
+            gray = np.mean(image, axis=2).astype(np.uint8)
+    else:
+        gray = image
+
+    gray_f = gray.astype(np.float32)
+    mean_b = float(np.mean(gray_f))
+    contrast = float(np.std(gray_f))
+
+    if cv2 is not None:
+        lap = cv2.Laplacian(gray, cv2.CV_64F)
+        sharpness = float(lap.var())
+    else:
+        # 2D discrete Laplacian bằng NumPy thuần khi không có OpenCV
+        if gray_f.shape[0] >= 3 and gray_f.shape[1] >= 3:
+            lap_np = (
+                gray_f[:-2, 1:-1]
+                + gray_f[2:, 1:-1]
+                + gray_f[1:-1, :-2]
+                + gray_f[1:-1, 2:]
+                - 4.0 * gray_f[1:-1, 1:-1]
+            )
+            sharpness = float(np.var(lap_np))
+        else:
+            sharpness = 0.0
+
+    warnings = []
+    # Chỉ cảnh báo nhòe khi ảnh thực sự có chi tiết (contrast > 3) nhưng biên mờ
+    is_blurry = contrast > 3.0 and sharpness < 45.0
+    if is_blurry:
+        warnings.append("Ảnh có dấu hiệu mờ/rung chuyển động (Laplacian thấp), có thể bỏ sót vết nứt mảnh.")
+
+    lighting_status = "NORMAL"
+    auto_clahe = False
+    if mean_b < 60.0:
+        lighting_status = "UNDEREXPOSED"
+        auto_clahe = True
+        warnings.append("Ảnh thiếu sáng (Underexposed) — đã tự động kích hoạt tăng cường tương phản CLAHE.")
+    elif mean_b > 220.0:
+        lighting_status = "OVEREXPOSED"
+        warnings.append("Ảnh bị lóa/cháy sáng (Overexposed) — nên giảm cường độ đèn chiếu bề mặt.")
+    elif 3.0 < contrast < 24.0:
+        lighting_status = "LOW_CONTRAST"
+        auto_clahe = True
+        warnings.append("Độ tương phản bề mặt thấp — đã tự động kích hoạt CLAHE để làm nổi bật khuyết tật.")
+
+    return {
+        "sharpness_score": round(sharpness, 2),
+        "mean_brightness": round(mean_b, 2),
+        "contrast_std": round(contrast, 2),
+        "is_blurry": is_blurry,
+        "lighting_status": lighting_status,
+        "auto_clahe_recommended": auto_clahe,
+        "warnings": warnings,
+    }
