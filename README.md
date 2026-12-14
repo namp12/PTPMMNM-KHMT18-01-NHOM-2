@@ -47,58 +47,216 @@ PTPMMNM-KHMT18-01-NHOM-2/
 
 ## 1. Cài đặt & Khởi động Hệ thống
 
-### 1.1. Cài đặt từ đầu
+### 1.1. Yêu cầu hệ thống tối thiểu
+
+| Thành phần | Phiên bản tối thiểu | Phiên bản đã kiểm thử | Ghi chú |
+| :--- | :--- | :--- | :--- |
+| **PHP** | 8.2 | 8.3 – 8.5 | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
+| **Python** | 3.10 | 3.11 – 3.14 | `fastapi`, `uvicorn`, `ultralytics`, `opencv-python-headless`, `numpy`, `pillow` |
+| **MySQL** | 8.0 | 8.0 | Lược đồ `surface_defect_db` |
+| **Docker** | 20.10+ | 24.0+ | Docker Compose v2 (khuyến nghị production) |
+| **Git** | 2.30+ | 2.40+ | Để clone mã nguồn |
+| **RAM** | 4 GB | 8 GB+ | Khuyên dùng 8 GB+ để chạy YOLOv8 mượt mà |
+| **DISK** | 10 GB | 20 GB+ | Dùng cho mô hình `.pt`, dataset và logs |
+
+### 1.2. Cài đặt từ đầu (Local / WSL2)
+
+#### Bước 1: Sao chép mã nguồn
 ```bash
-# 1. Sao chép mã nguồn
 git clone https://github.com/namp12/PTPMMNM-KHMT18-01-NHOM-2.git
 cd PTPMMNM-KHMT18-01-NHOM-2
+```
 
-# 2. Cài đặt môi trường ảo Python
+#### Bước 2: Cài đặt môi trường Python (dành cho microservice AI)
+```bash
 python3 -m venv ~/.venvs/surface-defect
+~/.venvs/surface-defect/bin/pip install --upgrade pip
 ~/.venvs/surface-defect/bin/pip install -r service-python/requirements.txt
+```
 
-# 3. Khởi tạo cơ sở dữ liệu MySQL
+Trên Windows PowerShell:
+```powershell
+python -m venv ~/.venvs/surface-defect
+~/.venvs/surface-defect/Scripts/pip install --upgrade pip
+~/.venvs/surface-defect/Scripts/pip install -r service-python/requirements.txt
+```
+
+#### Bước 3: Cài đặt PHP (dành cho cổng web QC)
+- Cài PHP 8.2+ với các extension: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo`.
+- Trên Ubuntu/WSL2:
+  ```bash
+  sudo apt install -y php8.3 php8.3-mysql php8.3-curl php8.3-mbstring php8.3-gd php8.3-zip php8.3-fileinfo
+  ```
+- Trên Windows: dùng XAMPP hoặc PHP từ windows.php.net, thêm thư mục PHP vào PATH.
+
+#### Bước 4: Khởi tạo cơ sở dữ liệu MySQL
+```bash
+# Đảm bảo MySQL đang chạy
+sudo service mysql start
+
+# Tạo database (nếu chưa có)
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS surface_defect_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+# Nếu chưa có user qc_app, tạo trước:
+mysql -u root -p -e "CREATE USER 'qc_app'@'localhost' IDENTIFIED BY 'qc_secret_pass'; GRANT ALL PRIVILEGES ON surface_defect_db.* TO 'qc_app'@'localhost'; FLUSH PRIVILEGES;"
+
+# Nạp cấu trúc bảng và dữ liệu mẫu
 mysql -u qc_app -p surface_defect_db < database/migrations/001_schema.sql
 mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
 ```
 
-### 1.2. Biến môi trường cấu hình (`.env`)
+### 1.3. Cấu hình biến môi trường (`.env`)
 
-| Biến môi trường | Mặc định | Mô tả |
-| :--- | :--- | :--- |
-| `DB_HOST` / `DB_PORT` / `DB_NAME` | `127.0.0.1` / `3306` / `surface_defect_db` | Kết nối MySQL 8 cho ứng dụng PHP |
-| `DB_USER` / `DB_PASS` | `root` / *(trống)* | Tài khoản truy cập MySQL |
-| `PYTHON_API_URL` | `http://127.0.0.1:8000` | Địa chỉ nội bộ của dịch vụ Python FastAPI |
-| `AI_API_KEY` | *(tùy chọn, bật sẵn trên Docker)* | Khóa xác thực nội bộ qua header `X-API-Key` |
-| `CONFIDENCE_THRESHOLD` / `IOU_THRESHOLD` | `0.45` / `0.50` | Ngưỡng tin cậy và ngưỡng gộp hộp mặc định |
-| `RATE_LIMIT_PER_MINUTE` | `120` | Giới hạn request/phút theo IP trên dịch vụ AI |
-| `MAX_UPLOAD_MB` / `MAX_IMAGE_PIXELS` | `10` / `25000000` | Chống DoS tải tệp lớn & Image Decompression Bomb (25 MP) |
-| `CERT_SIGNING_SECRET` | *(tự sinh khóa 256-bit nếu trống)* | Khóa bí mật ký số `HMAC-SHA256` trên Phiếu kiểm định QC |
-| `HOLD_WEBHOOK_URL` / `HOLD_WEBHOOK_SECRET` | *(tùy chọn)* | Webhook cảnh báo khi lô vượt ngưỡng lỗi (có chống SSRF + chữ ký HMAC) |
-
-### 1.3. Chạy trực tiếp (Local / WSL2) hoặc Docker Compose
-
-**Cách A — Chạy trực tiếp:**
+Sao chép file mẫu và chỉnh sửa:
 ```bash
-# Terminal 1: Khởi động MySQL
+cp .env .env.local
+```
+
+Nội dung file `.env`:
+```env
+# ===== CƠ SỞ DỮ LIỆU MYSQL (dùng cho app-php) =====
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=surface_defect_db
+DB_USER=qc_app
+DB_PASS=qc_secret_pass
+
+# ===== CẤU HÌNH ỨNG DỤNG =====
+APP_ENV=local
+APP_DEBUG=true
+MAX_UPLOAD_MB=10
+
+# ===== DỊCH VỤ PYTHON FASTAPI AI =====
+PYTHON_API_URL=http://127.0.0.1:8000
+PYTHON_SERVICE_HOST=127.0.0.1
+PYTHON_SERVICE_PORT=8000
+AI_API_KEY=qc_internal_service_key_change_in_prod
+ALLOWED_ORIGINS=http://127.0.0.1:8080,http://localhost:8080
+
+# ===== MÔ HÌNH YOLOv8 =====
+MODEL_PATH=models/best.pt
+CONFIDENCE_THRESHOLD=0.45
+IOU_THRESHOLD=0.50
+IMAGE_SIZE=640
+
+# ===== BẢO MẬT & CHỨC NANG NÂNG CAO =====
+CERT_SIGNING_SECRET=your_256_bit_random_secret_here
+HOLD_WEBHOOK_URL=
+HOLD_WEBHOOK_SECRET=
+RATE_LIMIT_PER_MINUTE=120
+```
+
+### 1.4. Chạy trực tiếp (Local / WSL2)
+
+Mở **3 terminal** riêng biệt:
+
+**Terminal 1 — MySQL:**
+```bash
 sudo service mysql start
+```
 
-# Terminal 2: Khởi động Microservice Python AI
+**Terminal 2 — Microservice Python AI (cổng 8000):**
+```bash
 cd service-python
-~/.venvs/surface-defect/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+~/.venvs/surface-defect/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
 
-# Terminal 3: Khởi động Cổng Web QC PHP
+Trên Windows PowerShell:
+```powershell
+cd service-python
+~/.venvs/surface-defect/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+**Terminal 3 — Cổng Web QC PHP (cổng 8080):**
+```bash
 cd app-php/public
 php -S 127.0.0.1:8080
 ```
-*(Hoặc dùng script tự động: `bash scripts/start_qc_station.sh` trên Linux/WSL2 hoặc `scripts\run_all.bat` trên Windows.)*
 
-**Cách B — Triển khai bằng Docker Compose (Khuyến nghị Production):**
-```bash
-docker compose up -d --build
-docker compose ps
+Sau khi cả 3 dịch vụ đã chạy, mở trình duyệt tại:
 ```
-Mở trình duyệt tại **`http://127.0.0.1:8080/index.php?page=login`**.
+http://127.0.0.1:8080/index.php?page=login
+```
+
+Tài khoản mặc định (nếu đã nạp seed):
+- `admin` / `admin` — vai trò admin
+- `qc_lead` / `qc_lead` — vai trò trưởng nhóm
+- `qc_operator` / `qc_operator` — vai trò nhân viên QC
+
+### 1.5. Chạy bằng Docker Compose (Khuyến nghị Production)
+
+Đảm bảo đã cài Docker và Docker Compose.
+
+```bash
+# Build và khởi động tất cả 4 container
+docker compose up -d --build
+
+# Xem trạng thái container
+docker compose ps
+
+# Xem log real-time
+docker compose logs -f
+```
+
+4 container sẽ được khởi động:
+
+| Container | Tên | Port | Mục đích |
+| :--- | :--- | :--- | :--- |
+| `qc_nginx` | Nginx Gateway | 8080 | Reverse proxy cho portal PHP |
+| `qc_php` | PHP-FPM 8.3 | 9000 (vnitřni) | Backend web QC |
+| `qc_python_ai` | Python FastAPI | 8000 | Microservice AI YOLOv8 |
+| `qc_mysql` | MySQL 8.0 | 3306 | Cơ sở dữ liệu |
+
+Mở trình duyệt tại:
+```
+http://localhost:8080/index.php?page=login
+```
+
+Để dừng hệ thống:
+```bash
+docker compose down
+```
+
+### 1.6. Script khởi động nhanh
+
+Dự án cung cấp sẵn script trong thư mục `scripts/` để tránh nhập lệnh thủ công:
+
+| Hệ điều hành | Script | Mô tả |
+| :--- | :--- | :--- |
+| Linux / WSL2 | `scripts/start_qc_station.sh` | Khởi động MySQL, Python AI, PHP server |
+| Windows | `scripts\run_all.bat` | Khởi động toàn bộ dịch vụ trên Windows |
+
+Cách dùng:
+
+Linux / WSL2:
+```bash
+chmod +x scripts/start_qc_station.sh
+bash scripts/start_qc_station.sh
+```
+
+Windows:
+```powershell
+scripts\run_all.bat
+```
+
+### 1.7. Kiểm tra hệ thống sau khi cài đặt
+
+| Kiểm tra | Cách kiểm tra | Kết quả mong đợi |
+| :--- | :--- | :--- |
+| MySQL | `mysqladmin ping -h 127.0.0.1` | `mysqld is alive` |
+| Python AI | `curl http://127.0.0.1:8000/health` | JSON trả về `status: ok` |
+| PHP Web | Mở `http://127.0.0.1:8080` | Trang login hiển thị |
+| Docker (nếu dùng) | `docker compose ps` | 4 container trạng thái `Up` |
+
+### 1.8. Lỗi thường gặp & cách khắc phục
+
+| Lỗi | Nguyên nhân | Cách khắc phục |
+| :--- | :--- | :--- |
+| Cổng 8080 đã được sử dụng | Một ứng dụng khác đang chiếm cổng | Đổi cổng PHP sang `8081` hoặc cổng Python AI khác |
+| MySQL không kết nối | MySQL chưa chạy hoặc sai mật khẩu | `sudo service mysql start` và kiểm tra file `.env` |
+| `ModuleNotFoundError: ultralytics` | Chưa cài requirements Python | `pip install -r service-python/requirements.txt` |
+| PHP extension thiếu | Chưa cài `pdo_mysql`, `gd`, v.v. | Cài thêm extension PHP tương ứng |
+| Docker build thất bại | Dockerfile không khớp ambiente | Kiểm tra phiên bản Docker và Docker Compose |
 
 ---
 
