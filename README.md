@@ -1,337 +1,192 @@
 # Surface Defect Detection QC System — FIT4111 (Đề tài 23)
 
-**Phiên bản:** `v1.2.0` · **Giấy phép:** [MIT License](LICENSE) · **Đóng góp:** [CONTRIBUTING.md](CONTRIBUTING.md)
+**Phiên bản:** `v1.0.0` · **Giấy phép:** [MIT License](LICENSE) · **Đóng góp:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghiệp** sử dụng thị giác máy tính & học sâu (**YOLOv8 + Weighted Box Fusion + OpenCV**) kết hợp nền tảng quản trị chất lượng & tự học khép kín (**PHP 8 + MySQL 8 + Bootstrap 5 + Alpine.js + Chart.js**).
-
-> **Tài liệu từng phân hệ:**
-> - Microservice AI Python: [service-python/README.md](service-python/README.md) · Trọng số mô hình: [service-python/models/README.md](service-python/models/README.md)
-> - Cổng thông tin Web QC PHP: [app-php/README.md](app-php/README.md)
-> - Đặc tả API & Thiết kế: [docs/api_spec.md](docs/api_spec.md) · [docs/system_requirements.md](docs/system_requirements.md) · [docs/deployment_guide.md](docs/deployment_guide.md) · [docs/model_sources.md](docs/model_sources.md)
+Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghiệp** sử dụng thị giác máy tính (**YOLOv8 + OpenCV + SAHI**) kết hợp nền tảng quản trị chất lượng (**PHP 8 + MySQL 8 + Bootstrap 5 + Alpine.js + Chart.js**).
 
 ---
 
-## 2. Kiến trúc Tổng thể & Cấu trúc Thư mục
+## Mục lục
+- [1. Môi trường đã kiểm thử](#1-môi-trường-đã-kiểm-thử)
+- [2. Cài đặt từ đầu (từ thư mục trống)](#2-cài-đặt-từ-đầu-từ-thư-mục-trống)
+- [3. Khởi động hệ thống (đúng thứ tự)](#3-khởi-động-hệ-thống-đúng-thứ-tự)
+- [4. Thử một luồng End-to-End](#4-thử-một-luồng-end-to-end)
+- [5. Đánh giá Mô hình AI & 15 lớp khuyết tật](#5-đánh-giá-mô-hình-ai--15-lớp-khuyết-tật)
+- [6. Kiểm thử & Tài liệu tham khảo](#6-kiểm-thử--tài-liệu-tham-khảo)
+- [7. Tổng hợp Chức năng & Mức độ Hoàn thiện](#7-tổng-hợp-chức-năng--mức-độ-hoàn-thiện-12--12--100)
+- [8. Vòng lặp Tự học AI & Tối ưu Thuật toán](#8-vòng-lặp-tự-học-ai--tối-ưu-thuật-toán)
 
+---
+
+## 1. Môi trường đã kiểm thử
+
+| Thành phần | Phiên bản đã chạy thử | Ghi chú |
+| :--- | :--- | :--- |
+| **PHP** | `8.5.4` (hỗ trợ `>= 8.2`) | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
+| **Python** | `3.14.4` (hỗ trợ `>= 3.10`) | `fastapi`, `uvicorn`, `ultralytics 8.4.224`, `torch 2.15.0+cu132` |
+| **CSDL** | `MySQL 8.0` | Lược đồ `surface_defect_db` (7 bảng, 3 Views, 2 Stored Procedures) |
+| **Mô hình AI** | `YOLOv8n` (`best.pt`) | Đặt tại `service-python/models/best.pt` (~`6.5 MB`, 15 lớp) & `best_gc10.pt` (~`6.5 MB`, 10 lớp) |
+
+### Cấu trúc thư mục chính
 ```text
-PTPMMNM-KHMT18-01-NHOM-2/
-├── app-php/                    # Cổng quản trị chất lượng QC (PHP 8 MVC + Bootstrap 5 + Alpine.js)
-│   ├── public/                 # Front-controller duy nhất (index.php) & storage ảnh kiểm định
-│   ├── src/                    # Config, Controllers, Models, Services (PythonAiClient, SecurityHelper)
-│   └── templates/              # Giao diện Dashboard, Optical Studio, Camera Realtime, Model Registry
-├── service-python/             # Microservice AI Suy luận & Tự học (FastAPI + YOLOv8 + OpenCV)
-│   ├── app/                    # detector.py (WBF/TTA/SAHI/Ensemble), preprocess.py, main.py, schemas.py
-│   ├── models/                 # Trọng số best.pt (15 lớp NEU+GC10), best_gc10.pt (10 lớp), best_al_*.pt
-│   ├── train/                  # Kịch bản gộp dataset, chia tập chống data leakage & huấn luyện YOLOv8
-│   └── tests/                  # Bộ unit test API, thuật toán Detector, Tính năng AI & Bảo mật
-├── docker/                     # Cấu hình đóng gói Nginx Gateway, PHP-FPM 8.3 & Python 3.11 non-root
-├── docs/                       # Đặc tả API, yêu cầu hệ thống, nguồn mô hình & hướng dẫn triển khai
-├── scripts/                    # Script khởi động nhanh trạm QC trên Windows / Linux / WSL2
-└── docker-compose.yml          # Điều phối 4 container: qc_nginx, qc_php, qc_python_ai, qc_mysql
+ptpmmnm/
+├── app-php/                 # Web quản trị QC (PHP 8 MVC, Bootstrap 5, Alpine.js, Chart.js)
+├── service-python/          # Microservice AI (FastAPI, YOLOv8, SAHI Tiled, Auto-Retrain)
+├── database/                # Schema migrations & seed data MySQL 8
+├── data/                    # Ảnh mẫu & datasets (NEU-DET, GC10-DET, merged-surface-15)
+├── scripts/                 # Script khởi động nhanh (start_qc_station.sh)
+├── docs/                    # Tài liệu kiến trúc, API spec, kế hoạch triển khai
+└── docker-compose.yml       # Triển khai container hóa (MySQL + Python AI + PHP)
 ```
 
 ---
 
-## 3. Môi trường đã kiểm thử
+## 2. Cài đặt từ đầu (từ thư mục trống)
 
-| Thành phần | Phiên bản hỗ trợ | Ghi chú kỹ thuật |
-| :--- | :--- | :--- |
-| **PHP** | `>= 8.2` (đã test `8.3` – `8.5`) | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
-| **Python** | `>= 3.10` (đã test `3.11` – `3.14`) | `fastapi`, `uvicorn`, `ultralytics`, `opencv-python-headless`, `numpy`, `pillow` |
-| **CSDL** | `MySQL 8.0` | Lược đồ `surface_defect_db` (7 bảng, 3 Views, 2 Stored Procedures) |
-| **Mô hình AI** | `YOLOv8n` (`best.pt`, `best_gc10.pt`) | `best.pt` (~`6.5 MB`, 15 lớp NEU-DET + GC10-DET) & `best_gc10.pt` (10 lớp GC10-DET) |
-
----
-
----
-
-## 1. Cài đặt & Khởi động Hệ thống
-
-### 1.1. Yêu cầu hệ thống tối thiểu
-
-| Thành phần | Phiên bản tối thiểu | Phiên bản đã kiểm thử | Ghi chú |
-| :--- | :--- | :--- | :--- |
-| **PHP** | 8.2 | 8.3 – 8.5 | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
-| **Python** | 3.10 | 3.11 – 3.14 | `fastapi`, `uvicorn`, `ultralytics`, `opencv-python-headless`, `numpy`, `pillow` |
-| **MySQL** | 8.0 | 8.0 | Lược đồ `surface_defect_db` |
-| **Docker** | 20.10+ | 24.0+ | Docker Compose v2 (khuyến nghị production) |
-| **Git** | 2.30+ | 2.40+ | Để clone mã nguồn |
-| **RAM** | 4 GB | 8 GB+ | Khuyên dùng 8 GB+ để chạy YOLOv8 mượt mà |
-| **DISK** | 10 GB | 20 GB+ | Dùng cho mô hình `.pt`, dataset và logs |
-
-### 1.2. Cài đặt từ đầu (Local / WSL2)
-
-#### Bước 1: Sao chép mã nguồn
 ```bash
+# 1. Lấy mã nguồn (hoặc theo tag phát hành v1.0.0)
 git clone https://github.com/namp12/PTPMMNM-KHMT18-01-NHOM-2.git
 cd PTPMMNM-KHMT18-01-NHOM-2
-```
 
-#### Bước 2: Cài đặt môi trường Python (dành cho microservice AI)
-```bash
+# 2. Cài đặt thư viện Python trong virtualenv
 python3 -m venv ~/.venvs/surface-defect
-~/.venvs/surface-defect/bin/pip install --upgrade pip
 ~/.venvs/surface-defect/bin/pip install -r service-python/requirements.txt
-```
 
-Trên Windows PowerShell:
-```powershell
-python -m venv ~/.venvs/surface-defect
-~/.venvs/surface-defect/Scripts/pip install --upgrade pip
-~/.venvs/surface-defect/Scripts/pip install -r service-python/requirements.txt
-```
+# 3. Tạo tệp cấu hình .env (không commit .env lên Git)
+# Đặt các biến: DB_HOST, DB_PORT, DB_NAME=surface_defect_db, DB_USER=qc_app, DB_PASS, PYTHON_API_URL=http://127.0.0.1:8000
 
-#### Bước 3: Cài đặt PHP (dành cho cổng web QC)
-- Cài PHP 8.2+ với các extension: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo`.
-- Trên Ubuntu/WSL2:
-  ```bash
-  sudo apt install -y php8.3 php8.3-mysql php8.3-curl php8.3-mbstring php8.3-gd php8.3-zip php8.3-fileinfo
-  ```
-- Trên Windows: dùng XAMPP hoặc PHP từ windows.php.net, thêm thư mục PHP vào PATH.
-
-#### Bước 4: Khởi tạo cơ sở dữ liệu MySQL
-```bash
-# Đảm bảo MySQL đang chạy
-sudo service mysql start
-
-# Tạo database (nếu chưa có)
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS surface_defect_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-
-# Nếu chưa có user qc_app, tạo trước:
-mysql -u root -p -e "CREATE USER 'qc_app'@'localhost' IDENTIFIED BY 'qc_secret_pass'; GRANT ALL PRIVILEGES ON surface_defect_db.* TO 'qc_app'@'localhost'; FLUSH PRIVILEGES;"
-
-# Nạp cấu trúc bảng và dữ liệu mẫu
+# 4. Tạo bảng và nạp dữ liệu mẫu MySQL (nếu có tệp SQL cục bộ)
 mysql -u qc_app -p surface_defect_db < database/migrations/001_schema.sql
 mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
 ```
 
-### 1.3. Cấu hình biến môi trường (`.env`)
+---
 
-Sao chép file mẫu và chỉnh sửa:
+## 3. Khởi động hệ thống (đúng thứ tự)
+
+### Cách A: Chạy trực tiếp trên Ubuntu / WSL2
+1. **Khởi động MySQL:** `sudo service mysql start` (dấu hiệu sẵn sàng: cổng `3306` đang `LISTEN`).
+2. **Khởi động Python FastAPI:**
+   ```bash
+   cd service-python
+   ~/.venvs/surface-defect/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+   - Dấu hiệu sẵn sàng: `Uvicorn running on http://127.0.0.1:8000` và `GET http://127.0.0.1:8000/health` trả `"status":"healthy", "model_loaded":true`.
+3. **Khởi động Web PHP:**
+   ```bash
+   cd app-php/public
+   php -S 127.0.0.1:8080
+   ```
+   - Địa chỉ web: **`http://127.0.0.1:8080/index.php?page=login`** (Topbar hiển thị pill **AI: Online**).
+
+*(Hoặc chạy gộp bằng 1 lệnh từ PowerShell: `wsl -d Ubuntu bash /mnt/d/ptpmmnm/scripts/start_qc_station.sh`.)*
+
+### Cách B: Triển khai bằng Docker Compose
 ```bash
-cp .env .env.local
-```
-
-Nội dung file `.env`:
-```env
-# ===== CƠ SỞ DỮ LIỆU MYSQL (dùng cho app-php) =====
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_NAME=surface_defect_db
-DB_USER=qc_app
-DB_PASS=qc_secret_pass
-
-# ===== CẤU HÌNH ỨNG DỤNG =====
-APP_ENV=local
-APP_DEBUG=true
-MAX_UPLOAD_MB=10
-
-# ===== DỊCH VỤ PYTHON FASTAPI AI =====
-PYTHON_API_URL=http://127.0.0.1:8000
-PYTHON_SERVICE_HOST=127.0.0.1
-PYTHON_SERVICE_PORT=8000
-AI_API_KEY=qc_internal_service_key_change_in_prod
-ALLOWED_ORIGINS=http://127.0.0.1:8080,http://localhost:8080
-
-# ===== MÔ HÌNH YOLOv8 =====
-MODEL_PATH=models/best.pt
-CONFIDENCE_THRESHOLD=0.45
-IOU_THRESHOLD=0.50
-IMAGE_SIZE=640
-
-# ===== BẢO MẬT & CHỨC NANG NÂNG CAO =====
-CERT_SIGNING_SECRET=your_256_bit_random_secret_here
-HOLD_WEBHOOK_URL=
-HOLD_WEBHOOK_SECRET=
-RATE_LIMIT_PER_MINUTE=120
-```
-
-### 1.4. Chạy trực tiếp (Local / WSL2)
-
-Mở **3 terminal** riêng biệt:
-
-**Terminal 1 — MySQL:**
-```bash
-sudo service mysql start
-```
-
-**Terminal 2 — Microservice Python AI (cổng 8000):**
-```bash
-cd service-python
-~/.venvs/surface-defect/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Trên Windows PowerShell:
-```powershell
-cd service-python
-~/.venvs/surface-defect/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-**Terminal 3 — Cổng Web QC PHP (cổng 8080):**
-```bash
-cd app-php/public
-php -S 127.0.0.1:8080
-```
-
-Sau khi cả 3 dịch vụ đã chạy, mở trình duyệt tại:
-```
-http://127.0.0.1:8080/index.php?page=login
-```
-
-Tài khoản mặc định (nếu đã nạp seed):
-- `admin` / `admin` — vai trò admin
-- `qc_lead` / `qc_lead` — vai trò trưởng nhóm
-- `qc_operator` / `qc_operator` — vai trò nhân viên QC
-
-### 1.5. Chạy bằng Docker Compose (Khuyến nghị Production)
-
-Đảm bảo đã cài Docker và Docker Compose.
-
-```bash
-# Build và khởi động tất cả 4 container
 docker compose up -d --build
-
-# Xem trạng thái container
-docker compose ps
-
-# Xem log real-time
-docker compose logs -f
 ```
-
-4 container sẽ được khởi động:
-
-| Container | Tên | Port | Mục đích |
-| :--- | :--- | :--- | :--- |
-| `qc_nginx` | Nginx Gateway | 8080 | Reverse proxy cho portal PHP |
-| `qc_php` | PHP-FPM 8.3 | 9000 (vnitřni) | Backend web QC |
-| `qc_python_ai` | Python FastAPI | 8000 | Microservice AI YOLOv8 |
-| `qc_mysql` | MySQL 8.0 | 3306 | Cơ sở dữ liệu |
-
-Mở trình duyệt tại:
-```
-http://localhost:8080/index.php?page=login
-```
-
-Để dừng hệ thống:
-```bash
-docker compose down
-```
-
-### 1.6. Script khởi động nhanh
-
-Dự án cung cấp sẵn script trong thư mục `scripts/` để tránh nhập lệnh thủ công:
-
-| Hệ điều hành | Script | Mô tả |
-| :--- | :--- | :--- |
-| Linux / WSL2 | `scripts/start_qc_station.sh` | Khởi động MySQL, Python AI, PHP server |
-| Windows | `scripts\run_all.bat` | Khởi động toàn bộ dịch vụ trên Windows |
-
-Cách dùng:
-
-Linux / WSL2:
-```bash
-chmod +x scripts/start_qc_station.sh
-bash scripts/start_qc_station.sh
-```
-
-Windows:
-```powershell
-scripts\run_all.bat
-```
-
-### 1.7. Kiểm tra hệ thống sau khi cài đặt
-
-| Kiểm tra | Cách kiểm tra | Kết quả mong đợi |
-| :--- | :--- | :--- |
-| MySQL | `mysqladmin ping -h 127.0.0.1` | `mysqld is alive` |
-| Python AI | `curl http://127.0.0.1:8000/health` | JSON trả về `status: ok` |
-| PHP Web | Mở `http://127.0.0.1:8080` | Trang login hiển thị |
-| Docker (nếu dùng) | `docker compose ps` | 4 container trạng thái `Up` |
-
-### 1.8. Lỗi thường gặp & cách khắc phục
-
-| Lỗi | Nguyên nhân | Cách khắc phục |
-| :--- | :--- | :--- |
-| Cổng 8080 đã được sử dụng | Một ứng dụng khác đang chiếm cổng | Đổi cổng PHP sang `8081` hoặc cổng Python AI khác |
-| MySQL không kết nối | MySQL chưa chạy hoặc sai mật khẩu | `sudo service mysql start` và kiểm tra file `.env` |
-| `ModuleNotFoundError: ultralytics` | Chưa cài requirements Python | `pip install -r service-python/requirements.txt` |
-| PHP extension thiếu | Chưa cài `pdo_mysql`, `gd`, v.v. | Cài thêm extension PHP tương ứng |
-| Docker build thất bại | Dockerfile không khớp ambiente | Kiểm tra phiên bản Docker và Docker Compose |
+- **Kiểm tra khi web đã mở nhưng CSDL đang khởi động:**
+  ```bash
+  docker compose ps
+  docker compose logs -f mysql
+  ```
+  *(Container `qc_php` chỉ khởi chạy sau khi `qc_mysql` và `qc_python_ai` đạt trạng thái `healthy`.)*
 
 ---
 
----
+## 4. Thử một luồng End-to-End
 
-
-## 4. Điểm nhấn Thuật toán AI & Thị giác Máy tính (`service-python`)
-
-1. **Weighted Box Fusion (WBF) + Containment Merging (`IOS`):**
-   - Hợp nhất tọa độ hộp dự đoán theo trọng số độ tin cậy kết hợp chỉ số *Intersection-over-Smaller-Area* (`IOS >= 0.82`) để ghép khít các mảnh lỗi bị cắt qua biên tile và cộng thưởng độ đồng thuận (`consensus_boost`).
-2. **Test-Time Augmentation 3 Góc nhìn (`use_tta=true`):**
-   - Suy luận gom batch trên `[Ảnh gốc, Lật ngang, Lật dọc]` trong 1 lượt forward duy nhất, ánh xạ ngược tọa độ và gộp WBF giúp tăng mạnh Recall cho các vết nứt mảnh bất biến hướng (`crazing`, `scratches`).
-3. **Multi-Model Ensemble (`ensemble=true`):**
-   - Tổ hợp đồng thời `best.pt` (15 lớp) + `best_gc10.pt` (10 lớp) với bộ đồng nhất tên lớp tự động và bộ nhớ đệm **LRU Model Cache** (tăng tốc ~10×).
-4. **Hybrid Full-Frame + Sliced Tiles SAHI (`tiled_inference=true`):**
-   - Kết hợp ngữ cảnh toàn ảnh với các lát cắt 640×640 chồng lấn theo batch để bắt đồng thời lỗi mảng lớn (`patches`, `welding_line`) và lỗi siêu nhỏ (`rolled_pit`, `crazing`).
-5. **Ngưỡng nhạy Thích ứng theo Lớp & Lọc Lóa Gương (Specular Glare Filter):**
-   - Tự động hạ ngưỡng nhạy cho nhóm lỗi vi mô khó phát hiện (`crazing: 0.78×`, `rolled_pit: 0.76×`) và giảm trọng số các đốm lóa đèn xưởng phản chiếu gương (`V > 246`, `S < 14`, biên nội vùng phẳng).
-6. **Cổng Chất lượng Ảnh Đầu vào (Image Quality Gate) & Explainable AI (XAI):**
-   - Tự động đo độ sắc nét Laplacian (cảnh báo mờ chuyển động + khử mờ `unsharp_micro_detail`), phẳng hóa ánh sáng xiên (`normalize_uneven_illumination`), tự động bật **CLAHE** khi ảnh thiếu sáng, phân hạng **`PASS / REWORK / SCRAP`** và xuất **Saliency Attention Heatmap** (`/v1/explain-heatmap`).
-7. **Bộ dò Dự phòng OpenCV Đa Đặc Trưng 6 Lớp:**
-   - Khi chạy trên môi trường chưa có GPU/PyTorch, hệ thống dùng **Multi-Scale Top-Hat / Black-Hat + mật độ biên Canny + độ đặc Convex Hull + tỷ lệ trục `minAreaRect`** để phân loại đủ 6 lớp NEU-DET.
+1. **Đăng nhập Web:** Mở `http://127.0.0.1:8080/index.php?page=login`, dùng tài khoản mẫu (mật khẩu chung `password`):
+   - `qc_operator` (Nhân viên kiểm định) · `qc_lead` (Trưởng nhóm duyệt) · `admin` (Quản trị).
+2. **Kiểm định ảnh mẫu:** Vào **Kiểm định đơn lẻ** → nhập mã sản phẩm `DEMO-023`, chọn ảnh `data/sample/sample_defect_01.jpg` → bấm **Gửi AI phân tích & Lưu kết quả**.
+   - **Kết quả trên màn hình:** Trạng thái `DEFECT`, hiển thị ảnh khoanh vùng, bảng tọa độ lỗi, thanh kéo Trước/Sau và form sửa nhãn thủ công.
+3. **Thử gọi API Python trực tiếp từ PowerShell:**
+   ```powershell
+   curl.exe -F "product_code=DEMO-023" -F "confidence_threshold=0.45" -F "file=@data/sample/sample_defect_01.jpg" http://127.0.0.1:8000/v1/inspect
+   ```
+4. **Xuất & kiểm tra CSV:** Vào **Lịch sử kiểm định** → bấm **Xuất CSV**, mở bằng Excel/LibreOffice Calc để đối chiếu mã sản phẩm với bộ lọc đang chọn.
 
 ---
 
-## 5. Vòng lặp Tự học Khép kín (Closed-Loop Active Learning) & Quản trị Công nghiệp
+## 5. Đánh giá Mô hình AI & 15 lớp khuyết tật
 
-- **Uncertainty Sampling (Margin + Shannon Entropy):** FastAPI chấm điểm bất định kết hợp *Least-Confidence Margin* và *Binary Shannon Entropy* (`GET /v1/uncertainty-samples`). Trang **Mô hình AI** và **Danh sách kiểm định (`?status=UNCERTAIN`)** hiển thị hàng đợi ưu tiên gán nhãn để QC duyệt 1-Click.
-- **A/B Model Arena:** Đối chứng trực tiếp 2 trọng số `.pt` song song trên cùng một ảnh kiểm thử ngay trên giao diện web (`POST /v1/compare-models`).
-- **Auto-Retrain có Chốt chặn Chất lượng (`mAP50 Guard`):** Tự động đóng gói ZIP chuẩn YOLO phân tầng 80/20, huấn luyện nền, chỉ nạp nóng (`detector.reload`) khi `mAP50` mới không suy giảm quá `0.02` so với phiên bản trước.
-- **Bản đồ Nhiệt Vị trí Lỗi 2D (Spatial Defect Heatmap) & Biểu đồ SPC (`p-Chart 3σ UCL`):** Phát hiện lệch trục con lăn theo vùng tọa độ `(cx, cy)` và cảnh báo sớm khi tỷ lệ lỗi ngày vượt giới hạn kiểm soát thống kê `UCL = p̄ + 3σ`.
-- **Phiếu Kiểm định Ký số `HMAC-SHA256`:** Mỗi biên bản in kèm tem ma trận SVG offline và chữ ký số chống chỉnh sửa, xác thực trực tiếp tại `index.php?page=verify_certificate`.
+- **Nguồn dữ liệu:** Gộp từ **NEU-DET** (`KeenForgeAI/NEU-DET-corrected`, 6 lớp) và **GC10-DET** (`dronefreak/GC10-DET`, 10 lớp) thành **15 lớp thống nhất** ([merge_datasets.py](service-python/merge_datasets.py)).
+- **Cách chia tập:** `3.277` ảnh Train (`NEU 1.437 + GC10 1.840`) / `410` ảnh Validation (`NEU 180 + GC10 230`).
+- **Lệnh huấn luyện & đánh giá:**
+  ```bash
+  ~/.venvs/surface-defect/bin/python service-python/train_surface_detector.py --data data/datasets/merged-surface-15/data.yaml --epochs 35 --imgsz 640
+  ```
+- **So sánh kết quả:**
+  - **Baseline đơn giản (OpenCV heuristic):** Chỉ dựa vào ngưỡng độ sáng/contour, không phân loại được tên 15 loại lỗi công nghiệp.
+  - **YOLOv8n (15 lớp trên RTX 3050):** **`mAP50 = 0.697`**, Precision `0.682`, Recall `0.664`, tốc độ `2.4 ms/ảnh` (nổi bật: `punching_hole 0.939`, `scratches 0.935`, `crescent_gap 0.932`, `patches 0.924`).
+- **Ví dụ trường hợp mô hình dễ đoán sai:** Lớp `rolled_pit` chỉ có `2` ảnh / `7` nhãn trong tập validation của GC10-DET (`mAP50 = 0.120`) và lớp `crazing` có các vết nứt rất mảnh dễ bị bỏ sót khi ảnh thiếu sáng nếu không bật **CLAHE** hoặc **Quét siêu chi tiết (SAHI Tiled)**.
+
+<details>
+<summary><strong>Xem danh sách 15 lớp khuyết tật bề mặt được hỗ trợ</strong></summary>
+
+| ID | Tên lớp | Mô tả tiếng Việt |
+| :-: | :--- | :--- |
+| `0` | `crazing` | Vết nứt rạn / nứt chân chim |
+| `1` | `inclusion` | Tạp chất lẫn trên bề mặt (NEU) |
+| `2` | `patches` | Vết ố / mảng bám bề mặt |
+| `3` | `pitted_surface` | Bề mặt bị rỗ / lỗ khí |
+| `4` | `rolled_in_scale` | Vảy cán ép vào bề mặt |
+| `5` | `scratches` | Vết trầy xước |
+| `6` | `crease` | Nếp gấp / vết nhăn kim loại |
+| `7` | `crescent_gap` | Khuyết tật mép hình lưỡi liềm |
+| `8` | `inclusion_gc10` | Tạp chất / xỉ cán (GC10) |
+| `9` | `oil_spot` | Vết dầu loang |
+| `10` | `punching` | Lỗi đột lỗ / thủng |
+| `11` | `rolled_pit` | Lỗ rỗ do trục cán |
+| `12` | `silk_spot` | Vết xước mảnh dạng sợi |
+| `13` | `waist_folding` | Nếp gấp ngang thân tấm |
+| `14` | `water_spot` | Vết nước / đọng ẩm |
+
+</details>
 
 ---
 
-## 6. Kiến trúc Bảo mật Đa lớp (Defense-in-Depth)
-
-| Lớp bảo vệ | Cơ chế triển khai | Tệp nguồn minh chứng |
-| :--- | :--- | :--- |
-| **Xác thực & Chống Brute-Force** | BCRYPT, khóa bền vững theo `IP + Username` có Exponential Backoff, chống Timing Attack bằng dummy hash, thu hồi phiên sau 60s khi khóa tài khoản | `SecurityHelper.php`, `AuthController.php` |
-| **Phân quyền RBAC & CSRF** | 3 vai trò (`qc_operator`, `qc_lead`, `admin`), kiểm tra CSRF `hash_equals` trên toàn bộ form & API `POST` (kể cả `logout`) | `AuthController.php`, `UserController.php` |
-| **An toàn Tệp tải lên & Chống Bomb** | Kiểm tra Magic Bytes (`finfo` + `getimagesize`), chặn **Image Decompression Bomb > 25 MP** từ header PNG/JPEG/BMP, chặn **Zip Slip & Zip Bomb** khi upload gói retrain | `SecurityHelper.php`, `preprocess.py`, `main.py` |
-| **Chống SSRF & Path Traversal** | Kiểm tra DNS chặn toàn bộ IP nội bộ/loopback/cloud metadata (`169.254.169.254`) cho Webhook; phân giải đường dẫn con bằng `resolvePathWithin()` & `os.path.commonpath()` | `SecurityHelper.php`, `BatchController.php`, `main.py` |
-| **Rate Limiting & Audit Log** | Giới hạn tần suất Sliding-Window trên cả PHP & FastAPI (`HTTP 429`); nhật ký bảo mật JSONL xoay vòng tự động ngoài `public/` | `SecurityHelper.php`, `security_logs.php`, `main.py` |
-| **Gia cố Nginx & Docker** | Chỉ cho phép FastCGI thực thi duy nhất `location = /index.php`, cấm thực thi script trong `/storage/`, chạy Python AI bằng user `qcuser` (non-root), bật `no-new-privileges` | `qc-gateway.conf`, `docker/php/Dockerfile`, `docker/python/Dockerfile` |
+## 6. Kiểm thử & Tài liệu tham khảo
+- **PHP Tests:** `php app-php/tests/run_tests.php` (**`19 PASS / 0 FAIL`**).
+- **Python Tests:** `pytest service-python/tests/test_api.py -v` (**`8 passed`**).
+- **Tài liệu chi tiết:** [implementation_plan.md](docs/implementation_plan.md) · [system_requirements.md](docs/system_requirements.md) · [api_spec.md](docs/api_spec.md) · [model_sources.md](docs/model_sources.md) · [deployment_guide.md](docs/deployment_guide.md).
 
 ---
 
-## 7. Tổng hợp Chức năng (`16 / 16` — `100%`) & Kiểm thử
+## 7. Tổng hợp Chức năng & Mức độ Hoàn thiện (`12 / 12` — `100%`)
 
-| STT | Nhóm chức năng | Trạng thái | Tệp nguồn chính |
-| :-: | :--- | :---: | :--- |
-| 1 | Đăng nhập, RBAC 3 vai trò, Brute-force IP Lock & Nhật ký Bảo mật | Hoàn thành | `AuthController.php`, `SecurityHelper.php`, `security_logs.php` |
-| 2 | Kiểm định đơn lẻ (CLAHE, Hybrid SAHI, TTA + WBF, Multi-Model Ensemble) | Hoàn thành | `InspectionController::create()`, `scan_single.php`, `detector.py` |
-| 3 | Kiểm định hàng loạt (tối đa 10 ảnh/lượt) & Hàng đợi Retry Pending | Hoàn thành | `batchCreate()`, `retry()`, `bulkRetry()`, `scan_batch.php` |
-| 4 | Trạm Camera Realtime (`Live BBox` + `Auto-Scan` + Rate Limit) | Hoàn thành | `apiCameraLive()`, `apiCameraScan()`, `live_camera_station.php` |
-| 5 | Optical Studio, Sửa nhãn thủ công & Khoanh vùng `Manual BBox` | Hoàn thành | `InspectionController::detail()`, `inspection_review.php` |
-| 6 | Cổng Chất lượng Ảnh (Auto-CLAHE, Blur/Shading) & Phân hạng `PASS/REWORK/SCRAP` | Hoàn thành | `preprocess.py`, `main.py`, `inspection_review.php` |
-| 7 | Explainable AI (XAI) Defect Attention Saliency Heatmap | Hoàn thành | `generate_saliency_heatmap()`, `POST /v1/explain-heatmap` |
-| 8 | Hàng đợi Ưu tiên Gán nhãn (Uncertainty Sampling + Shannon Entropy) | Hoàn thành | `GET /v1/uncertainty-samples`, `model_registry.php`, `inspection_queue.php` |
-| 9 | Phòng Thử nghiệm Đối chứng A/B Model Arena (`Model A vs Model B`) | Hoàn thành | `POST /v1/compare-models`, `apiCompareModels()`, `model_registry.php` |
-| 10 | Vòng lặp Tự học Auto-Retrain nền, mAP50 Guard & Hot-Reload `.pt` | Hoàn thành | `POST /v1/retrain`, `triggerAutoRetrain()`, `detector.reload()` |
-| 11 | Dashboard KPI, Spatial Defect Heatmap 2D (`8×6`) & Biểu đồ SPC `p-Chart` | Hoàn thành | `ProductModel::getSpatialDefectHeatmap()`, `dashboard.php` |
-| 12 | Quản lý Lô sản xuất, Tự động `HOLD`, Webhook chống SSRF & Xuất CSV | Hoàn thành | `BatchController.php`, `ReportController.php` |
-| 13 | Phiếu Kiểm định In PDF kèm Chữ ký Số `HMAC-SHA256` & Trang Xác thực | Hoàn thành | `qc_certificate_print.php`, `verify_certificate.php` |
-| 14 | Kho Dataset Cục bộ (1-Click Sample Inspect) & Quản lý Dung lượng Storage | Hoàn thành | `ModelController.php`, `storage_manager.php` |
-| 15 | Gộp Dataset 15 lớp (`NEU-DET + GC10-DET`) & Chia tập chống Data Leakage | Hoàn thành | `train/merge_datasets.py`, `train/train_yolo.py` |
-| 16 | Đóng gói Docker Compose 4 tầng (Nginx + PHP-FPM + FastAPI + MySQL) | Hoàn thành | `docker-compose.yml`, `docker/` |
+| STT | Nhóm chức năng | Trạng thái | Mức độ hoàn thiện | Minh chứng kiểm thử / tệp nguồn |
+| :-: | :--- | :---: | :---: | :--- |
+| 1 | **Đăng nhập, Đăng xuất & Phân quyền RBAC (3 vai trò)** | Hoàn thành | `100%` | `AuthController.php`, `staff_access.php` (CSRF + BCRYPT + Brute-force lock + Idle timeout 30p) |
+| 2 | **Kiểm định ảnh đơn lẻ (Upload + Ngưỡng + CLAHE + SAHI)** | Hoàn thành | `100%` | `InspectionController::create()`, `scan_single.php` |
+| 3 | **Kiểm định hàng loạt (tối đa 10 ảnh/lượt)** | Hoàn thành | `100%` | `InspectionController::batchCreate()`, `scan_batch.php` |
+| 4 | **Camera Realtime (`Live BBox` + `Auto-Scan` + Motion Gate)** | Hoàn thành | `100%` | `api_camera_live`, `api_camera_scan`, `live_camera_station.php` |
+| 5 | **Optical Studio & Sửa nhãn thủ công (`Audit Trail`)** | Hoàn thành | `100%` | `inspection_review.php` (Song song, Thanh kéo Trước/Sau, Zoom, Đánh dấu giả) |
+| 6 | **Khoanh vùng lỗi thủ công (`Manual BBox Annotator`)** | Hoàn thành | `100%` | `InspectionController::detail()`, `inspection_review.php` (`MANUAL_BBOX`) |
+| 7 | **Xử lý hàng đợi Pending (Đơn lẻ & Hàng loạt)** | Hoàn thành | `100%` | `retry()`, `bulkRetry()`, `inspection_queue.php` |
+| 8 | **Quản lý Lô sản xuất, `HOLD` tự động & In biên bản** | Hoàn thành | `100%` | `BatchController.php`, `batch_monitor.php`, `batch_print.php`, `sp_evaluate_batch_hold` |
+| 9 | **Dashboard Thống kê & Xuất CSV an toàn** | Hoàn thành | `100%` | `dashboard.php` (4 KPI + 3 biểu đồ Chart.js), `ReportController::exportCsv()` |
+| 10 | **Quản lý Mô hình AI, Nạp trọng số động & Dataset Hub** | Hoàn thành | `100%` | `ModelController.php`, `model_registry.php`, `POST /v1/models/reload`, `dataset_sample` |
+| 11 | **Active Learning Export (JSON & YOLO `.zip`) & Auto-Retrain** | Hoàn thành | `100%` | `exportActiveLearningJson()`, `triggerAutoRetrain()`, `retrainStatus()` |
+| 12 | **Huấn luyện YOLOv8n 15 lớp (`NEU-DET + GC10-DET`) & Docker** | Hoàn thành | `100%` | `best.pt` (`mAP50 = 0.697`), `best_gc10.pt` (`mAP50 = 0.663`), `docker-compose.yml` |
 
-### Chạy bộ kiểm thử tự động
-```bash
-# Kiểm thử Microservice AI Python (API, Thuật toán WBF/TTA/SAHI/Ensemble, Dataset Merge & Bảo mật)
-cd service-python
-pytest tests/ -v
+> **Kết quả nghiệm thu tổng thể:** `19/19` PHP tests (`PASS`), `8/8` Python FastAPI tests (`passed`), `24/24` form `POST` có CSRF, toàn bộ `15/15` route web trả về `HTTP 200` không lỗi PHP/SQL.
 
-# Kiểm thử Cổng Web PHP
-php app-php/tests/run_tests.php
-```
+---
+
+## 8. Vòng lặp Tự học AI & Tối ưu Thuật toán
+
+Hệ thống hỗ trợ AI tự học liên tục từ dữ liệu thực tế đã được QC xác nhận và tích hợp các thuật toán tối ưu:
+
+1. **Đóng gói dữ liệu phân tầng (Stratified Split 80/20) & Uncertainty Sampling:**
+   - `ModelRegistryModel::getVerifiedActiveLearningSamples()` ưu tiên các mẫu có độ tin cậy vùng lưỡng lự (`0.35 ≤ confidence ≤ 0.65`).
+   - `ModelController::triggerAutoRetrain()` gom ảnh & nhãn YOLO từ các ca đã xác nhận, chia đều `train/val` theo từng loại lỗi.
+2. **Huấn luyện nền & Tiến độ realtime:**
+   - Python FastAPI (`POST /v1/retrain`, `GET /v1/retrain/status`) fine-tune từ `best.pt` trên `threading.Thread`, cập nhật `%` tiến độ theo từng epoch (`on_train_epoch_end`).
+3. **Auto-Evaluate Guard, Nạp nóng & Tự động đăng ký:**
+   - So sánh `mAP50` mới với mô hình hiện tại trước khi nạp nóng (`detector.reload`); nếu đạt chuẩn, tự động lưu `models/best_al_<timestamp>.pt`, ghi vào `model_registry` và vẽ biểu đồ tiến hóa `mAP50` (`Chart.js`).
+4. **Tự động kích hoạt theo ngưỡng (Auto-Trigger):**
+   - Khi số mẫu mới đạt ngưỡng (`>= 20` mẫu), `ModelController::maybeAutoTriggerRetrain()` tự động kích hoạt huấn luyện nền.
+5. **SAHI Tiled Inference & Motion Gate:**
+   - `detector.detect_tiled()` cắt lát ảnh độ phân giải lớn kèm `IoU NMS` để bắt lỗi siêu nhỏ (`crazing`, `rolled_pit`).
+   - `live_camera_station.php` dùng **Frame Differencing** (`64×48`) bỏ qua khung hình tĩnh khi chạy `Auto-Scan`.
