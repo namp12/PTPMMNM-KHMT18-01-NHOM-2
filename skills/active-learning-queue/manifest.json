@@ -1,0 +1,10 @@
+{
+  "id": "active-learning-queue",
+  "name": "Active Learning Queue",
+  "category": "ai",
+  "version": "1.0.0",
+  "status": "recommended",
+  "description": "Hàng đợi lấy mẫu bất định (margin + binary Shannon entropy) ưu tiên gán nhãn, xuất dữ liệu YOLO .zip để huấn luyện lại mô hình.",
+  "entrypoint": "skills/active-learning-queue/SKILL.md",
+  "dependencies": ["numpy>=1.26.0", "fastapi>=0.104.0", "python-multipart>=0.0.6"]
+}

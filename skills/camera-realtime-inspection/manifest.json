@@ -1,0 +1,10 @@
+{
+  "id": "camera-realtime-inspection",
+  "name": "Camera Real-time Inspection",
+  "category": "iot",
+  "version": "1.0.0",
+  "status": "optional",
+  "description": "Tích hợp camera công nghiệp, quét ảnh real-time, livestream box overlay, auto-scan và lưu kết quả vào storage riêng biệt.",
+  "entrypoint": "skills/camera-realtime-inspection/SKILL.md",
+  "dependencies": ["opencv-python-headless>=4.8.1.78", "fastapi>=0.104.0", "python-multipart>=0.0.6"]
+}

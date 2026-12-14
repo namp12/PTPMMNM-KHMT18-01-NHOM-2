@@ -1,0 +1,10 @@
+{
+  "id": "developing-with-streamlit",
+  "name": "Streamlit Dashboard Development",
+  "category": "frontend",
+  "version": "1.0.0",
+  "status": "installed",
+  "description": "Skill cũ hỗ trợ xây dựng dashboard Streamlit để theo dõi mô hình YOLOv8, heatmap giải thích AI (XAI), active learning queue và so sánh A/B model.",
+  "entrypoint": "skills/developing-with-streamlit/SKILL.md",
+  "dependencies": ["streamlit>=1.28.0", "pandas", "plotly"]
+}

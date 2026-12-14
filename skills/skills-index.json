@@ -1,0 +1,92 @@
+{
+  "repository": "PTPMMNM-KHMT18-01-NHOM-2",
+  "name": "Surface Defect Detection QC - Open Skills Repository",
+  "description": "Kho skill mở cho hệ thống kiểm định khuyết tật bề mặt sản phẩm công nghiệp. Các skill có thể cài đặt độc lập hoặc cùng lúc để mở rộng chức năng cho portal PHP và microservice Python AI.",
+  "version": "1.0.0",
+  "license": "MIT",
+  "maintainer": "Nhóm 2 - Khoa KHMMTT, Trường Đại nam",
+  "skills": [
+    {
+      "id": "developing-with-streamlit",
+      "name": "Streamlit Dashboard Development",
+      "category": "frontend",
+      "version": "1.0.0",
+      "status": "installed",
+      "description": "Skill cũ hỗ trợ xây dựng dashboard Streamlit để theo dõi mô hình YOLOv8, heatmap giải thích AI (XAI), active learning queue và so sánh A/B model.",
+      "entrypoint": "skills/developing-with-streamlit/SKILL.md",
+      "dependencies": ["streamlit>=1.28.0", "pandas", "plotly"]
+    },
+    {
+      "id": "ai-model-registry",
+      "name": "AI Model Registry",
+      "category": "ai",
+      "version": "1.0.0",
+      "status": "recommended",
+      "description": "Quản lý phiên bản trọng số YOLOv8 (.pt), nạp nóng (hot-reload), A/B model arena, LRU model cache vàGuard mAP50 trước khi thay thế mô hình chính.",
+      "entrypoint": "skills/ai-model-registry/SKILL.md",
+      "dependencies": ["ultralytics>=8.0.200", "fastapi>=0.104.0", "pydantic>=2.5.0"]
+    },
+    {
+      "id": "active-learning-queue",
+      "name": "Active Learning Queue",
+      "category": "ai",
+      "version": "1.0.0",
+      "status": "recommended",
+      "description": "Hàng đợi lấy mẫu bất định (margin + binary Shannon entropy) ưu tiên gán nhãn, xuất dữ liệu YOLO .zip để huấn luyện lại mô hình.",
+      "entrypoint": "skills/active-learning-queue/SKILL.md",
+      "dependencies": ["numpy>=1.26.0", "fastapi>=0.104.0", "python-multipart>=0.0.6"]
+    },
+    {
+      "id": "qc-report-export",
+      "name": "QC Report Export",
+      "category": "reporting",
+      "version": "1.0.0",
+      "status": "recommended",
+      "description": "Xuất báo cáo kiểm định UTF-8 BOM (CSV/PDF), chống Formula Injection, ký xác thực phiếu QC số và tra cứu chứng chỉ.",
+      "entrypoint": "skills/qc-report-export/SKILL.md",
+      "dependencies": ["php>=8.0", "ext-pdo", "ext-gd"]
+    },
+    {
+      "id": "security-hardening",
+      "name": "Security Hardening",
+      "category": "security",
+      "version": "1.0.0",
+      "status": "required",
+      "description": "CSRF token, HMAC-SHA256 request signing, rate limiter sliding window, IP lock brute-force, CSP/HSTS headers, SSRF protection và audit log bảo mật.",
+      "entrypoint": "skills/security-hardening/SKILL.md",
+      "dependencies": ["php>=8.0", "ext-openssl", "ext-curl"]
+    },
+    {
+      "id": "camera-realtime-inspection",
+      "name": "Camera Real-time Inspection",
+      "category": "iot",
+      "version": "1.0.0",
+      "status": "optional",
+      "description": "Tích hợp camera công nghiệp, quét ảnh real-time, livestream box overlay, auto-scan và lưu kết quả vào storage riêng biệt.",
+      "entrypoint": "skills/camera-realtime-inspection/SKILL.md",
+      "dependencies": ["opencv-python-headless>=4.8.1.78", "fastapi>=0.104.0", "python-multipart>=0.0.6"]
+    },
+    {
+      "id": "docker-deploy-skills",
+      "name": "Docker Deployment",
+      "category": "devops",
+      "version": "1.0.0",
+      "status": "required",
+      "description": "Docker Compose templates (nginx, php-fpm, python-ai, mysql), script khởi chạy WSL2/Linux, healthcheck và cấu hình bảo mật no-new-privileges.",
+      "entrypoint": "skills/docker-deploy-skills/SKILL.md",
+      "dependencies": ["docker-compose>=2.0", "nginx:1.27-alpine", "mysql:8.0", "python:3.11"]
+    },
+    {
+      "id": "webhook-notifications",
+      "name": "Webhook Notifications",
+      "category": "integration",
+      "version": "1.0.0",
+      "status": "optional",
+      "description": "Gửi webhook & thông báo (Email, Telegram, Slack) khi phát hiện khuyết tật cao (CRITICAL/HIGH), kèm ảnh khoanh vùng và metadata kiểm toán.",
+      "entrypoint": "skills/webhook-notifications/SKILL.md",
+      "dependencies": ["php>=8.0", "ext-curl", "guzzlehttp/guzzle"]
+    }
+  ],
+  "install_command": "copy skills\\<skill-id>\\* <project-root>\\   (hoặc tham khảo SKILL.md của từng skill)",
+  "note": "Mỗi skill là thư mục tự containment chứa SKILL.md, manifest.json và mã nguồn mẫu. Không bắt buộc cài tất cả — chỉ cài những skill cần cho ca sử dụng của bạn."
+}

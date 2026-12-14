@@ -1,0 +1,10 @@
+{
+  "id": "qc-report-export",
+  "name": "QC Report Export",
+  "category": "reporting",
+  "version": "1.0.0",
+  "status": "recommended",
+  "description": "Xuất báo cáo kiểm định UTF-8 BOM (CSV/PDF), chống Formula Injection, ký xác thực phiếu QC số và tra cứu chứng chỉ.",
+  "entrypoint": "skills/qc-report-export/SKILL.md",
+  "dependencies": ["php>=8.0", "ext-pdo", "ext-gd"]
+}

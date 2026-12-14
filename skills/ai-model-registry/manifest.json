@@ -1,0 +1,10 @@
+{
+  "id": "ai-model-registry",
+  "name": "AI Model Registry",
+  "category": "ai",
+  "version": "1.0.0",
+  "status": "recommended",
+  "description": "Quản lý phiên bản trọng số YOLOv8 (.pt), nạp nóng (hot-reload), A/B model arena, LRU model cache vàGuard mAP50 trước khi thay thế mô hình chính.",
+  "entrypoint": "skills/ai-model-registry/SKILL.md",
+  "dependencies": ["ultralytics>=8.0.200", "fastapi>=0.104.0", "pydantic>=2.5.0"]
+}

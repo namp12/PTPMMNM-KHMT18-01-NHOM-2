@@ -1,0 +1,10 @@
+{
+  "id": "security-hardening",
+  "name": "Security Hardening",
+  "category": "security",
+  "version": "1.0.0",
+  "status": "required",
+  "description": "CSRF token, HMAC-SHA256 request signing, rate limiter sliding window, IP lock brute-force, CSP/HSTS headers, SSRF protection và audit log bảo mật.",
+  "entrypoint": "skills/security-hardening/SKILL.md",
+  "dependencies": ["php>=8.0", "ext-openssl", "ext-curl"]
+}

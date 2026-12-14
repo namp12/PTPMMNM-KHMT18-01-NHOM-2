@@ -1,0 +1,10 @@
+{
+  "id": "docker-deploy-skills",
+  "name": "Docker Deployment",
+  "category": "devops",
+  "version": "1.0.0",
+  "status": "required",
+  "description": "Docker Compose templates (nginx, php-fpm, python-ai, mysql), script khởi chạy WSL2/Linux, healthcheck và cấu hình bảo mật no-new-privileges.",
+  "entrypoint": "skills/docker-deploy-skills/SKILL.md",
+  "dependencies": ["docker-compose>=2.0", "nginx:1.27-alpine", "mysql:8.0", "python:3.11"]
+}
