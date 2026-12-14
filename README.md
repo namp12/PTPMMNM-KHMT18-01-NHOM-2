@@ -11,7 +11,7 @@ Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghi�
 
 ---
 
-## 1. Kiến trúc Tổng thể & Cấu trúc Thư mục
+## 2. Kiến trúc Tổng thể & Cấu trúc Thư mục
 
 ```text
 PTPMMNM-KHMT18-01-NHOM-2/
@@ -32,7 +32,7 @@ PTPMMNM-KHMT18-01-NHOM-2/
 
 ---
 
-## 2. Môi trường đã kiểm thử
+## 3. Môi trường đã kiểm thử
 
 | Thành phần | Phiên bản hỗ trợ | Ghi chú kỹ thuật |
 | :--- | :--- | :--- |
@@ -43,10 +43,11 @@ PTPMMNM-KHMT18-01-NHOM-2/
 
 ---
 
+---
 
-## 3. Cài đặt & Khởi động Hệ thống
+## 1. Cài đặt & Khởi động Hệ thống
 
-### 3.1. Cài đặt từ đầu
+### 1.1. Cài đặt từ đầu
 ```bash
 # 1. Sao chép mã nguồn
 git clone https://github.com/namp12/PTPMMNM-KHMT18-01-NHOM-2.git
@@ -61,7 +62,7 @@ mysql -u qc_app -p surface_defect_db < database/migrations/001_schema.sql
 mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
 ```
 
-### 3.2. Biến môi trường cấu hình (`.env`)
+### 1.2. Biến môi trường cấu hình (`.env`)
 
 | Biến môi trường | Mặc định | Mô tả |
 | :--- | :--- | :--- |
@@ -75,7 +76,7 @@ mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
 | `CERT_SIGNING_SECRET` | *(tự sinh khóa 256-bit nếu trống)* | Khóa bí mật ký số `HMAC-SHA256` trên Phiếu kiểm định QC |
 | `HOLD_WEBHOOK_URL` / `HOLD_WEBHOOK_SECRET` | *(tùy chọn)* | Webhook cảnh báo khi lô vượt ngưỡng lỗi (có chống SSRF + chữ ký HMAC) |
 
-### 3.3. Chạy trực tiếp (Local / WSL2) hoặc Docker Compose
+### 1.3. Chạy trực tiếp (Local / WSL2) hoặc Docker Compose
 
 **Cách A — Chạy trực tiếp:**
 ```bash
@@ -100,6 +101,9 @@ docker compose ps
 Mở trình duyệt tại **`http://127.0.0.1:8080/index.php?page=login`**.
 
 ---
+
+---
+
 
 ## 4. Điểm nhấn Thuật toán AI & Thị giác Máy tính (`service-python`)
 
