@@ -145,7 +145,7 @@ $hasResultImg = !empty($inspection['result_image']);
     <div class="qc-card-header flex-wrap">
         <h2 class="qc-card-title">
             <i class="bi bi-aspect-ratio text-primary"></i>
-            <span>Phòng đối chiếu quang học (Optical Studio)</span>
+            <span>Phòng đối chiếu quang học</span>
         </h2>
 
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -171,7 +171,7 @@ $hasResultImg = !empty($inspection['result_image']);
             <!-- Side-by-Side View -->
             <div class="row g-3" x-show="viewMode === 'both'" x-cloak>
                 <div class="col-md-6">
-                    <div class="small font-mono text-white-50 mb-2">ORIGINAL INPUT</div>
+                    <div class="small font-mono text-white-50 mb-2">ẢNH GỐC ĐẦU VÀO</div>
                     <div class="studio-img-wrap">
                         <img src="<?= htmlspecialchars((string)$inspection['original_image'], ENT_QUOTES, 'UTF-8') ?>"
                              alt="Ảnh bề mặt gốc"
@@ -179,7 +179,7 @@ $hasResultImg = !empty($inspection['result_image']);
                     </div>
                 </div>
                 <div class="col-md-6">
-                    <div class="small font-mono text-white-50 mb-2">AI BOUNDING BOX OUTPUT</div>
+                    <div class="small font-mono text-white-50 mb-2">KẾT QUẢ KHOANH VÙNG CỦA AI</div>
                     <div class="studio-img-wrap d-flex align-items-center justify-content-center" style="min-height: 260px;">
                         <?php if ($hasResultImg): ?>
                             <img src="<?= htmlspecialchars((string)$inspection['result_image'], ENT_QUOTES, 'UTF-8') ?>"

@@ -1,7 +1,7 @@
 <?php
 $currentUser = \App\Controllers\AuthController::checkAuth();
 $currentPage = (string)($_GET['page'] ?? ($currentUser ? 'dashboard' : 'login'));
-$pageHeading = (string)($pageTitle ?? 'Surface Defect QC');
+$pageHeading = (string)($pageTitle ?? 'Hệ thống QC Bề mặt');
 $isAdmin = ($currentUser['role'] ?? '') === 'admin';
 $userInitial = mb_strtoupper(mb_substr((string)($currentUser['full_name'] ?? 'U'), 0, 1, 'UTF-8'), 'UTF-8');
 
@@ -89,7 +89,7 @@ if ($isAdmin) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= htmlspecialchars($pageHeading, ENT_QUOTES, 'UTF-8') ?> — Surface Defect QC</title>
+    <title><?= htmlspecialchars($pageHeading, ENT_QUOTES, 'UTF-8') ?> — Hệ thống QC Bề mặt</title>
 
     <script>
         (function () {
@@ -124,11 +124,11 @@ if ($isAdmin) {
     <!-- Fixed Collapsible Left Sidebar -->
     <aside class="qc-sidebar no-print" aria-label="Điều hướng chính">
         <div class="qc-sidebar-brand">
-            <a href="index.php?page=dashboard" class="qc-brand-link" title="Surface Defect QC">
+            <a href="index.php?page=dashboard" class="qc-brand-link" title="Hệ thống QC Bề mặt">
                 <span class="qc-brand-mark"><i class="bi bi-eye-fill"></i></span>
                 <span class="qc-brand-text">
-                    <span class="qc-brand-title">Surface QC</span>
-                    <span class="qc-brand-sub">YOLOv8 Vision</span>
+                    <span class="qc-brand-title">QC Bề mặt</span>
+                    <span class="qc-brand-sub">Thị giác Máy YOLOv8</span>
                 </span>
             </a>
             <button type="button" class="qc-icon-btn d-lg-none" @click="sidebarOpen = false" aria-label="Đóng menu">
@@ -281,7 +281,7 @@ if ($isAdmin) {
                     <div class="col-md-5">
                         <div class="fw-semibold text-body d-flex align-items-center gap-2">
                             <i class="bi bi-shield-check text-primary"></i>
-                            <span>Surface Defect Detection QC System</span>
+                            <span>Hệ thống Kiểm định Khuyết tật Bề mặt QC</span>
                         </div>
                         <div class="mt-1">Hệ thống kiểm định ngoại quan bề mặt sản phẩm bằng thị giác máy tính (PHP 8 + YOLOv8 FastAPI).</div>
                     </div>

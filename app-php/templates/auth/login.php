@@ -12,9 +12,9 @@ ob_start();
                     <i class="bi bi-eye-fill"></i>
                 </span>
                 <div>
-                    <div class="fw-bold fs-5 text-white" style="letter-spacing: -0.02em;">Surface Defect QC</div>
+                    <div class="fw-bold fs-5 text-white" style="letter-spacing: -0.02em;">QC Khuyết tật Bề mặt</div>
                     <div class="font-mono text-uppercase" style="font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.08em;">
-                        Industrial AI Vision Platform
+                        Nền tảng Thị giác AI Công nghiệp
                     </div>
                 </div>
             </div>
@@ -60,8 +60,8 @@ ob_start();
             <div class="d-flex align-items-center gap-2 d-lg-none mb-4">
                 <span class="qc-brand-mark"><i class="bi bi-eye-fill"></i></span>
                 <div>
-                    <div class="fw-bold">Surface Defect QC</div>
-                    <div class="font-mono text-muted" style="font-size: 0.68rem;">YOLOV8 VISION</div>
+                    <div class="fw-bold">QC Khuyết tật Bề mặt</div>
+                    <div class="font-mono text-muted" style="font-size: 0.68rem;">THỊ GIÁC MÁY YOLOv8</div>
                 </div>
             </div>
 

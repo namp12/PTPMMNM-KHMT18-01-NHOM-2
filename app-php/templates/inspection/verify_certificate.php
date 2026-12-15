@@ -10,7 +10,7 @@ $sig = (string)($sig ?? '');
         <div>
             <div class="page-eyebrow">
                 <i class="bi bi-shield-lock-fill"></i>
-                <span>Cryptographic Document Integrity</span>
+                <span>Tính toàn vẹn của phiếu kiểm định</span>
             </div>
             <h1 class="page-title">Xác Thực Phiếu Kiểm Định QC (HMAC-SHA256)</h1>
             <p class="page-subtitle">Đối chiếu chữ ký số in trên biên bản giấy với dữ liệu gốc trong cơ sở dữ liệu MySQL</p>
@@ -55,7 +55,7 @@ $sig = (string)($sig ?? '');
                     <div class="col-6 col-md-3"><span class="text-muted d-block">Số lỗi ghi nhận</span><strong><?= (int)$inspection['defect_count'] ?></strong></div>
                 </div>
                 <div class="mt-3 pt-2">
-                    <a href="index.php?page=inspection_detail&id=<?= (int)$inspection['id'] ?>" class="btn btn-outline-primary btn-sm">Mở hồ sơ gốc trong Optical Studio &rarr;</a>
+                    <a href="index.php?page=inspection_detail&id=<?= (int)$inspection['id'] ?>" class="btn btn-outline-primary btn-sm">Mở hồ sơ kiểm định gốc &rarr;</a>
                 </div>
             </div>
         <?php else: ?>
