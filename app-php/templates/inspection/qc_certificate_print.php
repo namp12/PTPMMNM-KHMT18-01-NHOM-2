@@ -22,7 +22,7 @@ $defects = $defects ?? [];
             <!-- Header -->
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 border-bottom pb-3 mb-4">
                 <div>
-                    <div class="page-eyebrow mb-1">Surface Defect Detection QC</div>
+                    <div class="page-eyebrow mb-1">Phát hiện Khuyết tật Bề mặt QC</div>
                     <h1 class="h4 fw-bold mb-1">PHIẾU KIỂM ĐỊNH CHẤT LƯỢNG BỀ MẶT</h1>
                     <div class="text-muted small">Đề tài 23 (FIT4111) · Kiểm định tự động YOLOv8</div>
                 </div>
