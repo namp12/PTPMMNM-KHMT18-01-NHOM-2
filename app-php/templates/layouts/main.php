@@ -127,8 +127,8 @@ if ($isAdmin) {
             <a href="index.php?page=dashboard" class="qc-brand-link" title="Hệ thống QC Bề mặt">
                 <span class="qc-brand-mark"><i class="bi bi-eye-fill"></i></span>
                 <span class="qc-brand-text">
-                    <span class="qc-brand-title">QC Bề mặt</span>
-                    <span class="qc-brand-sub">Thị giác Máy YOLOv8</span>
+                    <span class="qc-brand-title">QA / QC Control</span>
+                    <span class="qc-brand-sub">AI Inspection Workspace</span>
                 </span>
             </a>
             <button type="button" class="qc-icon-btn d-lg-none" @click="sidebarOpen = false" aria-label="Đóng menu">
@@ -137,7 +137,7 @@ if ($isAdmin) {
         </div>
 
         <nav class="qc-sidebar-nav">
-            <div class="qc-nav-group-label">Vận hành QC</div>
+            <div class="qc-nav-group-label"><span>Vận hành</span><i class="bi bi-arrow-up-right"></i></div>
             <?php foreach ($navPrimary as $item): ?>
                 <?php $isActive = in_array($currentPage, $item['match'], true); ?>
                 <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
@@ -149,7 +149,7 @@ if ($isAdmin) {
                 </a>
             <?php endforeach; ?>
 
-            <div class="qc-nav-group-label mt-2">Quản trị &amp; Dữ liệu</div>
+            <div class="qc-nav-group-label mt-2"><span>Hệ thống</span><i class="bi bi-sliders2"></i></div>
             <?php foreach ($navManage as $item): ?>
                 <?php $isActive = in_array($currentPage, $item['match'], true); ?>
                 <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"

@@ -17,10 +17,11 @@ $heatmapData = $heatmapData ?? ['cols' => 8, 'rows' => 6, 'grid' => array_fill(0
                 <i class="bi bi-activity"></i>
                 <span>Trung tâm điều hành chất lượng</span>
             </div>
-            <h1 class="page-title">Dashboard Kiểm Định Bề Mặt</h1>
-            <p class="page-subtitle">Giám sát thời gian thực từ MySQL Views, Stored Procedures và dịch vụ AI FastAPI</p>
+            <h1 class="page-title">Quality Control Center</h1>
+            <p class="page-subtitle">Giám sát chất lượng theo thời gian thực từ dữ liệu sản xuất và AI Vision Engine</p>
         </div>
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="status-pill status-ok px-3"><span class="qc-live-dot me-1" style="background:var(--qc-ok);"></span> Hệ thống đang hoạt động</span>
             <a href="index.php?page=inspection_create" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3">
                 <i class="bi bi-cloud-arrow-up-fill"></i>
                 <span>Quét ảnh mới</span>

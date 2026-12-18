@@ -117,6 +117,53 @@
 /* ==========================================================================
    Base & Accessibility
    ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   QC Studio visual refresh
+   A quiet, high-contrast control-room aesthetic for operators working under
+   bright factory lighting. These tokens intentionally remain compatible with
+   the existing Bootstrap and template classes.
+   -------------------------------------------------------------------------- */
+:root {
+  --qc-bg: #f4f7fb;
+  --qc-surface: #ffffff;
+  --qc-surface-subtle: #eef3f8;
+  --qc-surface-hover: #f7faff;
+  --qc-border: #dfe7f0;
+  --qc-border-strong: #c7d3e0;
+  --qc-text: #102033;
+  --qc-text-secondary: #405268;
+  --qc-text-muted: #718198;
+  --qc-accent: #315efb;
+  --qc-accent-hover: #2449d7;
+  --qc-accent-soft: rgba(49, 94, 251, .09);
+  --qc-accent-border: rgba(49, 94, 251, .25);
+  --qc-radius-sm: 9px;
+  --qc-radius: 14px;
+  --qc-radius-lg: 18px;
+  --qc-shadow-xs: 0 1px 2px rgba(16, 32, 51, .04);
+  --qc-shadow-sm: 0 8px 24px rgba(16, 32, 51, .07);
+  --qc-shadow-md: 0 18px 45px rgba(16, 32, 51, .13);
+}
+
+[data-bs-theme="dark"] {
+  --qc-bg: #0b1220;
+  --qc-surface: #121c2d;
+  --qc-surface-subtle: #18263a;
+  --qc-surface-hover: #1a2b43;
+  --qc-border: rgba(159, 181, 211, .16);
+  --qc-border-strong: rgba(159, 181, 211, .3);
+  --qc-text: #eef5ff;
+  --qc-text-secondary: #c5d2e3;
+  --qc-text-muted: #8ea0b7;
+  --qc-accent: #6d8cff;
+  --qc-accent-hover: #8ca4ff;
+  --qc-accent-soft: rgba(109, 140, 255, .15);
+  --qc-accent-border: rgba(109, 140, 255, .35);
+  --qc-shadow-xs: 0 1px 2px rgba(0, 0, 0, .22);
+  --qc-shadow-sm: 0 10px 28px rgba(0, 0, 0, .25);
+  --qc-shadow-md: 0 20px 48px rgba(0, 0, 0, .38);
+}
 *,
 *::before,
 *::after {
@@ -190,6 +237,7 @@ input[type="button"],
   display: flex;
   min-height: 100vh;
   width: 100%;
+  background: var(--qc-bg);
 }
 
 .qc-sidebar {
@@ -198,7 +246,7 @@ input[type="button"],
   left: 0;
   bottom: 0;
   width: var(--qc-sidebar-w);
-  background: var(--qc-surface);
+  background: linear-gradient(180deg, var(--qc-surface) 0%, var(--qc-surface-subtle) 100%);
   border-right: 1px solid var(--qc-border);
   display: flex;
   flex-direction: column;
@@ -207,7 +255,7 @@ input[type="button"],
 }
 
 .qc-sidebar-brand {
-  height: var(--qc-topbar-h);
+  height: 76px;
   padding: 0 1rem;
   display: flex;
   align-items: center;
@@ -229,14 +277,14 @@ input[type="button"],
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: var(--qc-accent);
+  background: linear-gradient(145deg, var(--qc-accent), #7b61ff);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 1.05rem;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 7px 18px rgba(49, 94, 251, .28);
 }
 
 .qc-brand-text {
@@ -283,9 +331,9 @@ input[type="button"],
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.56rem 0.75rem;
+  padding: 0.68rem 0.8rem;
   margin-bottom: 2px;
-  border-radius: var(--qc-radius-sm);
+  border-radius: 11px;
   color: var(--qc-text-secondary);
   text-decoration: none;
   font-size: 0.885rem;
@@ -314,7 +362,7 @@ input[type="button"],
 }
 
 .qc-nav-link.active {
-  background: var(--qc-accent-soft);
+  background: linear-gradient(90deg, var(--qc-accent-soft), transparent);
   color: var(--qc-accent);
   font-weight: 600;
 }
@@ -457,7 +505,7 @@ input[type="button"],
   top: 0;
   height: var(--qc-topbar-h);
   z-index: 1020;
-  background: rgba(248, 250, 252, 0.88);
+  background: color-mix(in srgb, var(--qc-bg) 90%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--qc-border);
@@ -562,9 +610,9 @@ input[type="button"],
 /* Content Container */
 .qc-content {
   flex: 1 1 auto;
-  padding: 1.5rem 1.5rem 2rem;
+  padding: 1.8rem clamp(1rem, 3vw, 2.6rem) 2.5rem;
   width: 100%;
-  max-width: 1480px;
+  max-width: 1640px;
   margin: 0 auto;
 }
 
@@ -608,9 +656,12 @@ input[type="button"],
   align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
-  padding-bottom: 1.15rem;
-  margin-bottom: 1.4rem;
-  border-bottom: 1px solid var(--qc-border);
+  padding: 1.35rem 1.5rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--qc-border);
+  border-radius: var(--qc-radius-lg);
+  background: radial-gradient(circle at 100% 0%, var(--qc-accent-soft), transparent 35%), var(--qc-surface);
+  box-shadow: var(--qc-shadow-xs);
 }
 
 .page-eyebrow {
@@ -627,7 +678,7 @@ input[type="button"],
 }
 
 .page-title {
-  font-size: 1.5rem;
+  font-size: clamp(1.45rem, 2vw, 2rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--qc-text);
@@ -652,8 +703,14 @@ input[type="button"],
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
+.qc-card:hover {
+  border-color: var(--qc-border-strong);
+  box-shadow: var(--qc-shadow-sm);
+}
+
 .qc-card-header {
-  padding: 0.95rem 1.25rem;
+  padding: 1rem 1.25rem;
+  background: linear-gradient(180deg, var(--qc-surface), var(--qc-surface-subtle));
   border-bottom: 1px solid var(--qc-border);
   display: flex;
   align-items: center;
@@ -680,13 +737,27 @@ input[type="button"],
   background: var(--qc-surface);
   border: 1px solid var(--qc-border);
   border-radius: var(--qc-radius-lg);
-  padding: 1.15rem 1.25rem;
+  padding: 1.35rem 1.4rem;
   box-shadow: var(--qc-shadow-xs);
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.kpi-card::after {
+  content: '';
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  right: -42px;
+  top: -48px;
+  border-radius: 50%;
+  background: var(--qc-accent-soft);
+  pointer-events: none;
 }
 
 .kpi-card:hover {
@@ -712,7 +783,7 @@ input[type="button"],
 
 .kpi-value {
   font-family: var(--qc-font-mono);
-  font-size: 1.75rem;
+  font-size: clamp(1.65rem, 2.2vw, 2.15rem);
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.1;
@@ -798,6 +869,14 @@ input[type="button"],
   border-bottom: 0;
 }
 
+.table-modern tbody tr {
+  transition: background-color .15s ease, transform .15s ease;
+}
+
+.table-modern tbody tr:hover {
+  background: var(--qc-surface-hover);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -867,9 +946,76 @@ input[type="button"],
    ========================================================================== */
 .btn {
   font-weight: 500;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 0.875rem;
   transition: all 0.15s ease;
+}
+
+.form-control,
+.form-select,
+.input-group-text {
+  min-height: 40px;
+  border-radius: 10px;
+  border-color: var(--qc-border);
+  background-color: var(--qc-surface);
+  color: var(--qc-text);
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--qc-accent);
+  box-shadow: 0 0 0 4px var(--qc-accent-soft);
+}
+
+.form-label {
+  color: var(--qc-text-secondary);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+/* AI comparison studio / Inspector */
+.studio-viewer {
+  border-radius: 16px;
+  padding: 1rem;
+  background: #0b1220;
+  border: 1px solid rgba(148, 163, 184, .18);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.03), 0 16px 32px rgba(15,23,42,.12);
+}
+
+.studio-img-wrap {
+  min-height: 300px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, .2);
+  border-radius: 12px;
+  background: repeating-linear-gradient(135deg, #111c2d 0, #111c2d 8px, #0d1727 8px, #0d1727 16px);
+}
+
+.studio-img-wrap img {
+  max-width: 100%;
+  max-height: 580px;
+  object-fit: contain;
+  transition: transform .2s ease;
+}
+
+.ba-container {
+  min-height: 340px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, .2);
+}
+
+.qc-inspector {
+  background: var(--qc-surface);
+  border: 1px solid var(--qc-border);
+  border-radius: var(--qc-radius-lg);
+  box-shadow: var(--qc-shadow-sm);
+}
+
+@media (max-width: 767.98px) {
+  .page-header { padding: 1.1rem; }
+  .qc-card-header, .qc-card-body { padding-left: 1rem; padding-right: 1rem; }
+  .studio-img-wrap { min-height: 220px; }
 }
 
 .btn-sm {
@@ -1264,4 +1410,91 @@ input[type="button"],
     box-shadow: none !important;
     border-color: #cbd5e1 !important;
   }
+}
+
+/* ==========================================================================
+   QA/QC Control Center finishing layer
+   Keep this block last so it safely wins over legacy component declarations.
+   ========================================================================== */
+.qc-nav-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: .8rem;
+  letter-spacing: .1em;
+  color: var(--qc-text-muted);
+}
+
+.qc-nav-group-label i {
+  font-size: .72rem;
+  opacity: .6;
+}
+
+.qc-brand-title {
+  letter-spacing: -.02em;
+}
+
+.qc-brand-sub {
+  letter-spacing: .04em;
+}
+
+.qc-topbar-title::before {
+  content: '/';
+  color: var(--qc-accent);
+  margin-right: .55rem;
+  font-family: var(--qc-font-mono);
+}
+
+.page-header .status-pill {
+  box-shadow: 0 0 0 4px var(--qc-ok-soft);
+}
+
+.page-header .btn-primary {
+  box-shadow: 0 7px 16px rgba(49, 94, 251, .2);
+}
+
+.kpi-card .progress {
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.kpi-card .progress-bar {
+  border-radius: inherit;
+}
+
+.qc-card-title i {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--qc-accent-soft);
+}
+
+.qc-inspector {
+  position: sticky;
+  top: calc(var(--qc-topbar-h) + 1rem);
+}
+
+.qc-inspector .qc-card-header {
+  background: linear-gradient(135deg, var(--qc-accent-soft), var(--qc-surface));
+}
+
+.studio-viewer .small.font-mono {
+  color: #a9bad1 !important;
+  letter-spacing: .08em;
+  font-size: .68rem;
+}
+
+@media (max-width: 991.98px) {
+  .qc-inspector { position: static; }
+}
+
+@media (max-width: 575.98px) {
+  .qc-topbar { padding: 0 .75rem; gap: .45rem; }
+  .qc-topbar-right { gap: .35rem; }
+  .ai-health-pill { max-width: 34px; overflow: hidden; padding-left: .55rem; padding-right: .55rem; }
+  .ai-health-pill span:last-child { display: none; }
+  .page-header .status-pill { margin-bottom: .15rem; }
 }

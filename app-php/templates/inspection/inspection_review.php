@@ -415,7 +415,7 @@ $hasResultImg = !empty($inspection['result_image']);
 
     <!-- Right Column: QC Override & Re-analyze Controls -->
     <div class="col-lg-5">
-        <div class="qc-card mb-4" style="border-top: 3px solid var(--qc-accent);">
+        <div class="qc-card qc-inspector mb-4" style="border-top: 3px solid var(--qc-accent);">
             <div class="qc-card-header">
                 <h2 class="qc-card-title">
                     <i class="bi bi-pencil-square text-primary"></i>
