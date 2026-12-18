@@ -127,6 +127,7 @@ $defectCatalog = $defectCatalog ?? [];
                             <th>Dây chuyền / Ca</th>
                             <th>Tiến độ quét</th>
                             <th>Kết quả (Đạt / Lỗi)</th>
+                            <th>Phân bố lỗi / Kế hoạch</th>
                             <th>Trạng thái lô</th>
                             <th class="text-end">Thao tác QC</th>
                         </tr>
@@ -134,7 +135,7 @@ $defectCatalog = $defectCatalog ?? [];
                     <tbody>
                         <?php if (empty($batches)): ?>
                             <tr>
-                                <td colspan="6" class="text-center py-4 text-muted">Chưa có lô sản xuất nào.</td>
+                                <td colspan="7" class="text-center py-4 text-muted">Chưa có lô sản xuất nào.</td>
                             </tr>
                         <?php else: ?>
                             <?php foreach ($batches as $b): ?>
@@ -166,7 +167,35 @@ $defectCatalog = $defectCatalog ?? [];
                                     <td class="small font-mono">
                                         <span style="color: var(--qc-ok);" class="fw-semibold"><?= $okCount ?> Đạt</span>
                                         <span class="text-muted">·</span>
-                                        <span style="color: var(--qc-defect);" class="fw-semibold"><?= $defCount ?> Lỗi (<?= $defRate ?>%)</span>
+                                        <span style="color: var(--qc-defect);" class="fw-semibold"><?= $defCount ?> Lỗi (<?= htmlspecialchars((string)($b['defect_rate_pct'] ?? $defRate), ENT_QUOTES, 'UTF-8') ?>%)</span>
+                                        <div class="text-muted mt-1">Đạt <?= htmlspecialchars((string)($b['pass_rate_pct'] ?? 0), ENT_QUOTES, 'UTF-8') ?>% · <?= htmlspecialchars((string)($b['avg_processing_ms'] ?? '—'), ENT_QUOTES, 'UTF-8') ?> ms</div>
+                                    </td>
+                                    <td class="small">
+                                        <?php $side = (string)($b['dominant_defect_side'] ?? 'NONE'); ?>
+                                        <div>Trái <?= (int)($b['left_defects'] ?? 0) ?> · Giữa <?= (int)($b['center_defects'] ?? 0) ?> · Phải <?= (int)($b['right_defects'] ?? 0) ?></div>
+                                        <div class="text-muted">Lỗi chính: <?= htmlspecialchars((string)($b['top_defect_name'] ?? 'Chưa có lỗi'), ENT_QUOTES, 'UTF-8') ?> (<?= (int)($b['top_defect_count'] ?? 0) ?>)</div>
+                                        <?php if ($side !== 'NONE'): ?><span class="status-pill status-pending">Tập trung: <?= htmlspecialchars($side, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
+                                        <?php if (!empty($b['action_plan_id'])): ?>
+                                            <div class="mt-1"><span class="status-pill status-info"><?= htmlspecialchars((string)$b['action_plan_action'], ENT_QUOTES, 'UTF-8') ?></span> <?= htmlspecialchars((string)$b['action_plan_status'], ENT_QUOTES, 'UTF-8') ?></div>
+                                            <?php if (in_array($_SESSION['user']['role'] ?? '', ['qc_lead', 'admin'], true)): ?>
+                                                <form method="POST" action="index.php?page=batches" class="mt-1 d-flex gap-1">
+                                                    <?= \App\Services\SecurityHelper::csrfField() ?><input type="hidden" name="update_action_plan" value="1"><input type="hidden" name="plan_id" value="<?= (int)$b['action_plan_id'] ?>">
+                                                    <select name="plan_status" class="form-select form-select-sm"><option value="IN_PROGRESS">Đang xử lý</option><option value="COMPLETED">Hoàn tất</option><option value="CANCELLED">Hủy</option><option value="OPEN">Mở lại</option></select><button class="btn btn-outline-primary btn-sm">Cập nhật</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <details class="mt-1"><summary class="text-primary" style="cursor:pointer">Lập kế hoạch</summary>
+                                                <form method="POST" action="index.php?page=batches" class="mt-2">
+                                                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                                                    <input type="hidden" name="create_action_plan" value="1"><input type="hidden" name="batch_no" value="<?= htmlspecialchars((string)$b['batch_no'], ENT_QUOTES, 'UTF-8') ?>">
+                                                    <?php $suggested = (string)($b['suggested_action'] ?? 'REINSPECT'); ?>
+                                                    <select name="recommended_action" class="form-select form-select-sm mb-1" required><option value="<?= htmlspecialchars($suggested, ENT_QUOTES, 'UTF-8') ?>">Đề xuất: <?= htmlspecialchars($suggested, ENT_QUOTES, 'UTF-8') ?></option><option value="REINSPECT">Kiểm tra lại</option><option value="REWORK">Sửa chữa</option><option value="SCRAP">Loại bỏ</option><option value="HOLD">Tạm giữ</option><option value="PASS">Cho qua</option></select>
+                                                    <select name="owner_id" class="form-select form-select-sm mb-1"><option value="0">-- Người phụ trách --</option><?php foreach (($assignableUsers ?? []) as $assignee): ?><option value="<?= (int)$assignee['id'] ?>"><?= htmlspecialchars((string)$assignee['full_name'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars((string)$assignee['role'], ENT_QUOTES, 'UTF-8') ?>)</option><?php endforeach; ?></select>
+                                                    <input type="date" name="due_date" class="form-control form-control-sm mb-1"><textarea name="reason" class="form-control form-control-sm mb-1" rows="2" placeholder="Nguyên nhân / việc cần làm" required></textarea>
+                                                    <button class="btn btn-primary btn-sm">Lưu</button>
+                                                </form>
+                                            </details>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <?php if ($batchStatus === 'COMPLETED'): ?>

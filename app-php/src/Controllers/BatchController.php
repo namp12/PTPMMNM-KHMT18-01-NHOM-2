@@ -80,11 +80,39 @@ class BatchController
                 if (($res['status'] ?? '') === 'HOLD' || (float)($res['defect_rate_pct'] ?? 0) > $maxPct) {
                     $this->sendHoldWebhook($batchNo, (float)($res['defect_rate_pct'] ?? 0), $maxPct);
                 }
+            } elseif (isset($_POST['create_action_plan'])) {
+                $batchNo = trim((string)($_POST['batch_no'] ?? ''));
+                $action = (string)($_POST['recommended_action'] ?? 'REINSPECT');
+                $reason = mb_substr(trim((string)($_POST['reason'] ?? '')), 0, 2000);
+                $dueDate = trim((string)($_POST['due_date'] ?? ''));
+                $ownerId = (int)($_POST['owner_id'] ?? 0);
+                if (!in_array($action, ['PASS', 'REWORK', 'SCRAP', 'HOLD', 'REINSPECT'], true) || $reason === '') {
+                    $error = 'Kế hoạch xử lý không hợp lệ: cần chọn hành động và nhập nguyên nhân.';
+                } else {
+                    $this->batchModel->saveActionPlan(['batch_no' => $batchNo, 'recommended_action' => $action, 'reason' => $reason, 'owner_id' => $ownerId, 'due_date' => $dueDate, 'created_by' => (int)$user['id']]);
+                    SecurityHelper::logSecurityEvent('BATCH_ACTION_PLAN_CREATED', "batch_no={$batchNo} action={$action}");
+                    $message = "Đã lập kế hoạch xử lý cho lô {$batchNo}.";
+                }
+            } elseif (isset($_POST['update_action_plan'])) {
+                $planId = (int)($_POST['plan_id'] ?? 0);
+                $planStatus = (string)($_POST['plan_status'] ?? '');
+                if (!in_array($user['role'] ?? '', ['qc_lead', 'admin'], true)) {
+                    SecurityHelper::logSecurityEvent('RBAC_DENIED', 'update_action_plan');
+                    $error = 'Chỉ Trưởng nhóm QC hoặc Quản trị viên mới được cập nhật kế hoạch xử lý.';
+                } elseif ($planId <= 0 || !in_array($planStatus, ['OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'], true)) {
+                    $error = 'Trạng thái kế hoạch không hợp lệ.';
+                } elseif ($this->batchModel->updateActionPlanStatus($planId, $planStatus)) {
+                    SecurityHelper::logSecurityEvent('BATCH_ACTION_PLAN_UPDATED', "plan_id={$planId} status={$planStatus}");
+                    $message = "Đã cập nhật kế hoạch #{$planId} sang {$planStatus}.";
+                } else {
+                    $error = 'Không thể cập nhật kế hoạch xử lý.';
+                }
             }
         }
 
         $batches = $this->batchModel->getAllWithStats();
         $defectCatalog = $this->batchModel->getDefectCatalog();
+        $assignableUsers = $this->batchModel->getAssignableUsers();
 
         require __DIR__ . '/../../templates/batch/batch_monitor.php';
     }
