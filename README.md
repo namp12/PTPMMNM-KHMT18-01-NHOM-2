@@ -6,11 +6,100 @@ Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghi�
 
 ---
 
+## 1. Hướng dẫn Cài đặt (Từ thư mục trống)
+
+### Bước 1: Clone mã nguồn
+```bash
+git clone https://github.com/namp12/PTPMMNM-KHMT18-01-NHOM-2.git
+cd PTPMMNM-KHMT18-01-NHOM-2
+```
+
+### Bước 2: Cài đặt thư viện Python AI
+**Trên Windows (PowerShell):**
+```powershell
+python -m venv service-python\.venv
+service-python\.venv\Scripts\pip install -r service-python\requirements.txt
+```
+
+**Trên Ubuntu / WSL2:**
+```bash
+python3 -m venv ~/.venvs/surface-defect
+~/.venvs/surface-defect/bin/pip install -r service-python/requirements.txt
+```
+
+### Bước 3: Tạo tệp cấu hình `.env` (không commit `.env` lên Git)
+Tạo file `.env` ở thư mục gốc dự án:
+```env
+APP_ENV=development
+APP_DEBUG=true
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=surface_defect_db
+DB_USER=qc_app
+DB_PASS=your_password
+PYTHON_API_URL=http://127.0.0.1:8000
+MAX_UPLOAD_MB=10
+```
+
+### Bước 4: Khởi tạo cơ sở dữ liệu MySQL (nếu có tệp SQL cục bộ)
+```bash
+mysql -u qc_app -p surface_defect_db < database/migrations/001_schema.sql
+mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
+```
+
+---
+
+## 2. Hướng dẫn Chạy Hệ thống (Đúng thứ tự)
+
+### Cách A: Chạy bằng Docker Compose (Nhanh nhất)
+```bash
+docker compose up -d --build
+docker compose ps
+```
+*(Container `qc_php` chỉ khởi chạy sau khi `qc_mysql` và `qc_python_ai` đạt trạng thái `healthy`. Xem log DB khi cần: `docker compose logs -f mysql`.)*
+
+### Cách B: Chạy trực tiếp trên Windows (PowerShell)
+1. **Bật MySQL / MariaDB** trên cổng `3306`.
+2. **Terminal 1 — Chạy Python FastAPI AI:**
+   ```powershell
+   cd service-python
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+   - Kiểm tra sẵn sàng: `http://127.0.0.1:8000/health` trả `"status":"healthy", "model_loaded":true`.
+3. **Terminal 2 — Chạy Web PHP QC:**
+   ```powershell
+   cd app-php\public
+   php -S 127.0.0.1:8080
+   ```
+   *(Hoặc chạy nhanh bằng file `scripts\run_all.bat` nếu `php` và `uvicorn` đã có trong `PATH`.)*
+
+### Cách C: Chạy trực tiếp trên Ubuntu / WSL2
+1. **Khởi động MySQL:** `sudo service mysql start` (cổng `3306` đang `LISTEN`).
+2. **Khởi động Python FastAPI:**
+   ```bash
+   cd service-python
+   ~/.venvs/surface-defect/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+3. **Khởi động Web PHP:**
+   ```bash
+   cd app-php/public
+   php -S 127.0.0.1:8080
+   ```
+*(Hoặc chạy gộp bằng 1 lệnh: `bash scripts/start_qc_station.sh`.)*
+
+### Truy cập sau khi khởi động
+- **Web Trạm QC:** `http://127.0.0.1:8080/index.php?page=login` *(Topbar hiển thị pill **AI: Online**)*
+- **Swagger API AI:** `http://127.0.0.1:8000/docs`
+- **Health Check AI:** `http://127.0.0.1:8000/health`
+- **Tài khoản mẫu (mật khẩu chung `password`):** `qc_operator` · `qc_lead` · `admin`
+
+---
+
 ## Mục lục
-- [1. Môi trường đã kiểm thử](#1-môi-trường-đã-kiểm-thử)
-- [2. Cài đặt từ đầu (từ thư mục trống)](#2-cài-đặt-từ-đầu-từ-thư-mục-trống)
-- [3. Khởi động hệ thống (đúng thứ tự)](#3-khởi-động-hệ-thống-đúng-thứ-tự)
-- [4. Thử một luồng End-to-End](#4-thử-một-luồng-end-to-end)
+- [1. Hướng dẫn Cài đặt (Từ thư mục trống)](#1-hướng-dẫn-cài-đặt-từ-thư-mục-trống)
+- [2. Hướng dẫn Chạy Hệ thống (Đúng thứ tự)](#2-hướng-dẫn-chạy-hệ-thống-đúng-thứ-tự)
+- [3. Thử một luồng End-to-End](#3-thử-một-luồng-end-to-end)
+- [4. Môi trường đã kiểm thử & Cấu trúc thư mục](#4-môi-trường-đã-kiểm-thử--cấu-trúc-thư-mục)
 - [5. Đánh giá Mô hình AI & 15 lớp khuyết tật](#5-đánh-giá-mô-hình-ai--15-lớp-khuyết-tật)
 - [6. Kiểm thử & Tài liệu tham khảo](#6-kiểm-thử--tài-liệu-tham-khảo)
 - [7. Tổng hợp Chức năng & Mức độ Hoàn thiện](#7-tổng-hợp-chức-năng--mức-độ-hoàn-thiện-12--12--100)
@@ -18,83 +107,7 @@ Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghi�
 
 ---
 
-## 1. Môi trường đã kiểm thử
-
-| Thành phần | Phiên bản đã chạy thử | Ghi chú |
-| :--- | :--- | :--- |
-| **PHP** | `8.5.4` (hỗ trợ `>= 8.2`) | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
-| **Python** | `3.14.4` (hỗ trợ `>= 3.10`) | `fastapi`, `uvicorn`, `ultralytics 8.4.224`, `torch 2.15.0+cu132` |
-| **CSDL** | `MySQL 8.0` | Lược đồ `surface_defect_db` (7 bảng, 3 Views, 2 Stored Procedures) |
-| **Mô hình AI** | `YOLOv8n` (`best.pt`) | Đặt tại `service-python/models/best.pt` (~`6.5 MB`, 15 lớp) & `best_gc10.pt` (~`6.5 MB`, 10 lớp) |
-
-### Cấu trúc thư mục chính
-```text
-ptpmmnm/
-├── app-php/                 # Web quản trị QC (PHP 8 MVC, Bootstrap 5, Alpine.js, Chart.js)
-├── service-python/          # Microservice AI (FastAPI, YOLOv8, SAHI Tiled, Auto-Retrain)
-├── database/                # Schema migrations & seed data MySQL 8
-├── data/                    # Ảnh mẫu & datasets (NEU-DET, GC10-DET, merged-surface-15)
-├── scripts/                 # Script khởi động nhanh (start_qc_station.sh)
-├── docs/                    # Tài liệu kiến trúc, API spec, kế hoạch triển khai
-└── docker-compose.yml       # Triển khai container hóa (MySQL + Python AI + PHP)
-```
-
----
-
-## 2. Cài đặt từ đầu (từ thư mục trống)
-
-```bash
-# 1. Lấy mã nguồn (hoặc theo tag phát hành v1.0.0)
-git clone https://github.com/namp12/PTPMMNM-KHMT18-01-NHOM-2.git
-cd PTPMMNM-KHMT18-01-NHOM-2
-
-# 2. Cài đặt thư viện Python trong virtualenv
-python3 -m venv ~/.venvs/surface-defect
-~/.venvs/surface-defect/bin/pip install -r service-python/requirements.txt
-
-# 3. Tạo tệp cấu hình .env (không commit .env lên Git)
-# Đặt các biến: DB_HOST, DB_PORT, DB_NAME=surface_defect_db, DB_USER=qc_app, DB_PASS, PYTHON_API_URL=http://127.0.0.1:8000
-
-# 4. Tạo bảng và nạp dữ liệu mẫu MySQL (nếu có tệp SQL cục bộ)
-mysql -u qc_app -p surface_defect_db < database/migrations/001_schema.sql
-mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
-```
-
----
-
-## 3. Khởi động hệ thống (đúng thứ tự)
-
-### Cách A: Chạy trực tiếp trên Ubuntu / WSL2
-1. **Khởi động MySQL:** `sudo service mysql start` (dấu hiệu sẵn sàng: cổng `3306` đang `LISTEN`).
-2. **Khởi động Python FastAPI:**
-   ```bash
-   cd service-python
-   ~/.venvs/surface-defect/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-   ```
-   - Dấu hiệu sẵn sàng: `Uvicorn running on http://127.0.0.1:8000` và `GET http://127.0.0.1:8000/health` trả `"status":"healthy", "model_loaded":true`.
-3. **Khởi động Web PHP:**
-   ```bash
-   cd app-php/public
-   php -S 127.0.0.1:8080
-   ```
-   - Địa chỉ web: **`http://127.0.0.1:8080/index.php?page=login`** (Topbar hiển thị pill **AI: Online**).
-
-*(Hoặc chạy gộp bằng 1 lệnh từ PowerShell: `wsl -d Ubuntu bash /mnt/d/ptpmmnm/scripts/start_qc_station.sh`.)*
-
-### Cách B: Triển khai bằng Docker Compose
-```bash
-docker compose up -d --build
-```
-- **Kiểm tra khi web đã mở nhưng CSDL đang khởi động:**
-  ```bash
-  docker compose ps
-  docker compose logs -f mysql
-  ```
-  *(Container `qc_php` chỉ khởi chạy sau khi `qc_mysql` và `qc_python_ai` đạt trạng thái `healthy`.)*
-
----
-
-## 4. Thử một luồng End-to-End
+## 3. Thử một luồng End-to-End
 
 1. **Đăng nhập Web:** Mở `http://127.0.0.1:8080/index.php?page=login`, dùng tài khoản mẫu (mật khẩu chung `password`):
    - `qc_operator` (Nhân viên kiểm định) · `qc_lead` (Trưởng nhóm duyệt) · `admin` (Quản trị).
@@ -105,6 +118,31 @@ docker compose up -d --build
    curl.exe -F "product_code=DEMO-023" -F "confidence_threshold=0.45" -F "file=@data/sample/sample_defect_01.jpg" http://127.0.0.1:8000/v1/inspect
    ```
 4. **Xuất & kiểm tra CSV:** Vào **Lịch sử kiểm định** → bấm **Xuất CSV**, mở bằng Excel/LibreOffice Calc để đối chiếu mã sản phẩm với bộ lọc đang chọn.
+
+---
+
+## 4. Môi trường đã kiểm thử & Cấu trúc thư mục
+
+| Thành phần | Phiên bản đã chạy thử | Ghi chú |
+| :--- | :--- | :--- |
+| **PHP** | `8.3` – `8.5.4` (hỗ trợ `>= 8.2`) | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
+| **Python** | `3.12` – `3.14.4` (hỗ trợ `>= 3.10`) | `fastapi`, `uvicorn`, `ultralytics`, `torch`, `opencv-python-headless` |
+| **CSDL** | `MySQL 8.0` / `MariaDB 11.4` | Lược đồ `surface_defect_db` (7 bảng, 3 Views, 2 Stored Procedures) |
+| **Mô hình AI** | `YOLOv8n` (`best.pt`) | Đặt tại `service-python/models/best.pt` (~`6.5 MB`, 15 lớp) & `best_gc10.pt` (~`6.5 MB`, 10 lớp) |
+
+### Cấu trúc thư mục chính
+```text
+PTPMMNM-KHMT18-01-NHOM-2/
+├── app-php/                 # Web quản trị QC (PHP 8 MVC, Bootstrap 5, Alpine.js, Chart.js)
+├── service-python/          # Microservice AI (FastAPI, YOLOv8, WBF/TTA/SAHI, Auto-Retrain)
+├── database/                # Schema migrations & seed data MySQL 8
+├── data/                    # Ảnh mẫu & datasets (NEU-DET, GC10-DET, merged-surface-15)
+├── docker/                  # Cấu hình Nginx Gateway, PHP-FPM & Python non-root container
+├── scripts/                 # Script khởi động nhanh (run_all.bat, start_qc_station.sh)
+├── skills/                  # Kho skills hỗ trợ phát triển & vận hành
+├── docs/                    # Tài liệu kiến trúc, API spec, kế hoạch triển khai
+└── docker-compose.yml       # Triển khai container hóa (Nginx + PHP + Python AI + MySQL)
+```
 
 ---
 
@@ -148,8 +186,8 @@ docker compose up -d --build
 
 ## 6. Kiểm thử & Tài liệu tham khảo
 - **PHP Tests:** `php app-php/tests/run_tests.php` (**`19 PASS / 0 FAIL`**).
-- **Python Tests:** `pytest service-python/tests/test_api.py -v` (**`8 passed`**).
-- **Tài liệu chi tiết:** [implementation_plan.md](docs/implementation_plan.md) · [system_requirements.md](docs/system_requirements.md) · [api_spec.md](docs/api_spec.md) · [model_sources.md](docs/model_sources.md) · [deployment_guide.md](docs/deployment_guide.md).
+- **Python Tests:** `pytest service-python/tests/ -v`.
+- **Tài liệu chi tiết:** [service-python/README.md](service-python/README.md) · [app-php/README.md](app-php/README.md) · [implementation_plan.md](docs/implementation_plan.md) · [system_requirements.md](docs/system_requirements.md) · [api_spec.md](docs/api_spec.md) · [model_sources.md](docs/model_sources.md) · [deployment_guide.md](docs/deployment_guide.md).
 
 ---
 
@@ -187,6 +225,6 @@ Hệ thống hỗ trợ AI tự học liên tục từ dữ liệu thực tế �
    - So sánh `mAP50` mới với mô hình hiện tại trước khi nạp nóng (`detector.reload`); nếu đạt chuẩn, tự động lưu `models/best_al_<timestamp>.pt`, ghi vào `model_registry` và vẽ biểu đồ tiến hóa `mAP50` (`Chart.js`).
 4. **Tự động kích hoạt theo ngưỡng (Auto-Trigger):**
    - Khi số mẫu mới đạt ngưỡng (`>= 20` mẫu), `ModelController::maybeAutoTriggerRetrain()` tự động kích hoạt huấn luyện nền.
-5. **SAHI Tiled Inference & Motion Gate:**
-   - `detector.detect_tiled()` cắt lát ảnh độ phân giải lớn kèm `IoU NMS` để bắt lỗi siêu nhỏ (`crazing`, `rolled_pit`).
+5. **WBF+IOS, TTA, Multi-Model Ensemble, Hybrid SAHI & Motion Gate:**
+   - `detector.py` hỗ trợ `Weighted Box Fusion`, `IOS containment merging`, `TTA 3 góc nhìn`, `Ensemble` đa mô hình `.pt` và `Hybrid SAHI Tiled Inference` để bắt lỗi siêu nhỏ (`crazing`, `rolled_pit`).
    - `live_camera_station.php` dùng **Frame Differencing** (`64×48`) bỏ qua khung hình tĩnh khi chạy `Auto-Scan`.
