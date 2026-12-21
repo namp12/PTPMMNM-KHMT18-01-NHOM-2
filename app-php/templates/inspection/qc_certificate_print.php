@@ -96,9 +96,15 @@ $defects = $defects ?? [];
                         </thead>
                         <tbody>
                             <?php foreach ($normalizedDefects as $nd): ?>
+                                <?php
+                                    $pCode = (string)($nd['defect_code'] ?? '');
+                                    $pVi = !empty($nd['display_name_vi']) && strtolower((string)$nd['display_name_vi']) !== strtolower($pCode)
+                                        ? (string)$nd['display_name_vi']
+                                        : \App\Services\DefectTranslator::toVietnamese($pCode);
+                                ?>
                                 <tr>
-                                    <td class="fw-bold font-mono"><?= htmlspecialchars((string)$nd['defect_code'], ENT_QUOTES, 'UTF-8') ?></td>
-                                    <td><?= htmlspecialchars((string)($nd['display_name_vi'] ?? '--'), ENT_QUOTES, 'UTF-8') ?></td>
+                                    <td class="fw-bold font-mono"><?= htmlspecialchars($pCode, ENT_QUOTES, 'UTF-8') ?></td>
+                                    <td class="fw-semibold"><?= htmlspecialchars($pVi, ENT_QUOTES, 'UTF-8') ?></td>
                                     <td class="font-mono"><?= number_format((float)$nd['confidence'] * 100, 1) ?>%</td>
                                     <td class="font-mono"><?= number_format((int)$nd['area_px']) ?></td>
                                     <td><?= !empty($nd['is_false_positive']) ? 'Dương tính giả' : 'Lỗi thực tế' ?></td>
@@ -111,13 +117,20 @@ $defects = $defects ?? [];
                 <div class="table-responsive border rounded-3 mb-4">
                     <table class="table table-modern mb-0 small">
                         <thead>
-                            <tr><th>#</th><th>Loại lỗi</th><th>Độ tin cậy</th></tr>
+                            <tr><th>#</th><th>Tên lỗi tiếng Việt</th><th>Mã kỹ thuật</th><th>Độ tin cậy</th></tr>
                         </thead>
                         <tbody>
                             <?php foreach ($defects as $idx => $d): ?>
+                                <?php
+                                    $dCode = (string)($d['defect_type'] ?? 'unknown');
+                                    $dVi = !empty($d['defect_type_vi'])
+                                        ? (string)$d['defect_type_vi']
+                                        : \App\Services\DefectTranslator::toVietnamese($dCode);
+                                ?>
                                 <tr>
                                     <td class="font-mono"><?= $idx + 1 ?></td>
-                                    <td class="font-mono"><?= htmlspecialchars((string)($d['defect_type'] ?? 'unknown'), ENT_QUOTES, 'UTF-8') ?></td>
+                                    <td class="fw-semibold"><?= htmlspecialchars($dVi, ENT_QUOTES, 'UTF-8') ?></td>
+                                    <td class="font-mono"><?= htmlspecialchars($dCode, ENT_QUOTES, 'UTF-8') ?></td>
                                     <td class="font-mono"><?= isset($d['confidence']) ? number_format((float)$d['confidence'] * 100, 1) . '%' : '--' ?></td>
                                 </tr>
                             <?php endforeach; ?>

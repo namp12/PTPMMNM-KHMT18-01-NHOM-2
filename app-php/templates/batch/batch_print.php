@@ -83,6 +83,42 @@ $batchStatus = (string)($batch['status'] ?? 'IN_PROGRESS');
                 </div>
             </div>
 
+            <?php if (!empty($batchHeatmap) && !empty($batchHeatmap['grid'])): ?>
+                <?php
+                    $bpGrid = $batchHeatmap['grid'];
+                    $bpMax = max(1, (int)($batchHeatmap['max_cell'] ?? 1));
+                ?>
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <h2 class="fw-bold text-uppercase small text-muted mb-0">Bản đồ nhiệt phân bố vị trí khuyết tật của lô (8&times;6)</h2>
+                        <span class="small font-mono">
+                            Tổng vùng lỗi: <strong><?= (int)($batchHeatmap['total_boxes'] ?? 0) ?></strong> ·
+                            Điểm nóng: <strong class="text-danger"><?= htmlspecialchars((string)($batchHeatmap['hotspot_label'] ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
+                        </span>
+                    </div>
+                    <div class="p-2 rounded-3 border" style="background: var(--qc-surface-subtle);">
+                        <?php foreach ($bpGrid as $rIdx => $rowCells): ?>
+                            <div class="d-flex gap-1 mb-1">
+                                <?php foreach ($rowCells as $cIdx => $cnt): ?>
+                                    <?php
+                                        $ratio = ((int)$cnt) / $bpMax;
+                                        $alpha = (int)$cnt === 0 ? 0.07 : round(0.18 + 0.78 * $ratio, 2);
+                                        $bg = (int)$cnt === 0
+                                            ? "rgba(148, 163, 184, {$alpha})"
+                                            : ($ratio >= 0.65 ? "rgba(220, 38, 38, {$alpha})" : "rgba(234, 88, 12, {$alpha})");
+                                        $fg = $ratio >= 0.5 && (int)$cnt > 0 ? '#ffffff' : 'inherit';
+                                    ?>
+                                    <div class="flex-fill text-center rounded-2 py-1 font-mono small fw-semibold"
+                                         style="background: <?= $bg ?>; color: <?= $fg ?>; font-size: 0.75rem;">
+                                        <?= (int)$cnt ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <h2 class="fw-bold text-uppercase small text-muted mb-2">Danh sách mẫu đã kiểm định trong lô (<?= count($items) ?>)</h2>
             <div class="table-responsive border rounded-3 mb-4">
                 <table class="table table-modern mb-0 small">

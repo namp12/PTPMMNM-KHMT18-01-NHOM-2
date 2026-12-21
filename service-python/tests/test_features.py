@@ -69,3 +69,12 @@ def test_evaluate_severity_and_action_dispositions(eval_fn=None):
     assert r_scrap["severity_grade"] == "CRITICAL"
     assert r_scrap["recommended_action"] == "SCRAP"
     assert r_scrap["defect_coverage_pct"] == 25.0
+
+
+def test_defect_item_auto_translates_vietnamese_name():
+    item_scratch = DefectItem(defect_type="scratches", confidence=0.88, box=BoundingBox(x1=0, y1=0, x2=20, y2=20))
+    assert item_scratch.defect_type_vi == "Vết trầy xước"
+
+    item_gc10 = DefectItem(defect_type="crescent_gap", confidence=0.91, box=BoundingBox(x1=0, y1=0, x2=20, y2=20))
+    assert item_gc10.defect_type_vi == "Khuyết mép lưỡi liềm"
+

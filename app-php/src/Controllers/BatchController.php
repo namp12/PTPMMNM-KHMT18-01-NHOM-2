@@ -113,6 +113,14 @@ class BatchController
         $batches = $this->batchModel->getAllWithStats();
         $defectCatalog = $this->batchModel->getDefectCatalog();
         $assignableUsers = $this->batchModel->getAssignableUsers();
+        $productModel = new \App\Models\ProductModel();
+        $batchHeatmaps = [];
+        foreach ($batches as $bRow) {
+            $bCode = (string)($bRow['batch_no'] ?? '');
+            if ($bCode !== '') {
+                $batchHeatmaps[$bCode] = $productModel->getSpatialDefectHeatmap(8, 6, $bCode);
+            }
+        }
 
         require __DIR__ . '/../../templates/batch/batch_monitor.php';
     }
@@ -145,6 +153,7 @@ class BatchController
 
         $productModel = new \App\Models\ProductModel();
         $items = $productModel->getAll(null, $batchNo, 1, 100);
+        $batchHeatmap = $productModel->getSpatialDefectHeatmap(8, 6, $batchNo);
 
         require __DIR__ . '/../../templates/batch/batch_print.php';
     }

@@ -214,9 +214,32 @@ $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
                                 </div>
                             </div>
 
-                            <a :href="'index.php?page=inspection_detail&id=' + result.inspection_id" class="btn btn-outline-primary w-100 btn-sm fw-semibold">
-                                Mở chi tiết &amp; Sửa nhãn / In phiếu &rarr;
-                            </a>
+                            <template x-if="result.defects && result.defects.length > 0">
+                                <div class="mb-3 p-2 rounded-3 border" style="background: var(--qc-surface-subtle);">
+                                    <div class="small fw-semibold text-muted mb-1">Khuyết tật nhận diện được:</div>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <template x-for="(df, idx) in result.defects" :key="idx">
+                                            <span class="status-pill status-defect small">
+                                                <span x-text="df.defect_type_vi || translateDefect(df.defect_type)"></span>
+                                                <span class="font-mono opacity-75" x-text="Math.round((df.confidence || 0) * 100) + '%'"></span>
+                                            </span>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <div class="d-flex gap-2">
+                                <form method="POST" action="index.php?page=inspection_retry" class="m-0">
+                                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                                    <input type="hidden" name="id" :value="result.inspection_id">
+                                    <button type="submit" class="btn btn-outline-info btn-sm fw-semibold" title="Chạy test lại mẫu vừa chụp">
+                                        <i class="bi bi-arrow-repeat"></i> Test lại
+                                    </button>
+                                </form>
+                                <a :href="'index.php?page=inspection_detail&id=' + result.inspection_id" class="btn btn-outline-primary flex-fill btn-sm fw-semibold">
+                                    Mở chi tiết &amp; Sửa nhãn / In phiếu &rarr;
+                                </a>
+                            </div>
                         </div>
                     </template>
                 </div>
@@ -279,6 +302,13 @@ function qcCameraStation(csrfToken, defaultThreshold) {
         errorMsg: '',
         result: null,
         recentCaptures: [],
+        defectMapVi: <?= json_encode(\App\Services\DefectTranslator::getSimpleMap(), JSON_UNESCAPED_UNICODE) ?>,
+
+        translateDefect(code) {
+            if (!code) return 'Khuyết tật';
+            const k = String(code).toLowerCase();
+            return this.defectMapVi[k] || this.defectMapVi[k.replace(/-/g, '_')] || code;
+        },
 
         playDefectBeep() {
             if (!this.soundEnabled) return;
@@ -427,7 +457,8 @@ function qcCameraStation(csrfToken, defaultThreshold) {
                     const x1 = b.x1 || 0, y1 = b.y1 || 0, x2 = b.x2 || 0, y2 = b.y2 || 0;
                     octx.strokeStyle = '#ef4444';
                     octx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-                    const label = `${d.defect_type || 'defect'} ${Math.round((d.confidence || 0) * 100)}%`;
+                    const viName = d.defect_type_vi || this.translateDefect(d.defect_type);
+                    const label = `${viName} ${Math.round((d.confidence || 0) * 100)}%`;
                     const tw = octx.measureText(label).width + 10;
                     octx.fillStyle = '#ef4444';
                     octx.fillRect(x1, Math.max(0, y1 - 22), tw, 22);

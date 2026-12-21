@@ -6,6 +6,7 @@ use App\Models\ProductModel;
 use App\Models\HistoryModel;
 use App\Models\BatchModel;
 use App\Models\ModelRegistryModel;
+use App\Services\DefectTranslator;
 use App\Services\PythonAiClient;
 use App\Services\SecurityHelper;
 
@@ -35,6 +36,13 @@ class InspectionController
         $operatorStats = $this->productModel->getOperatorPerformance();
         $recentInspections = $this->productModel->getAll(null, null, 1, 5);
         $heatmapData = $this->productModel->getSpatialDefectHeatmap(8, 6);
+        $batchHeatmaps = ['ALL' => $heatmapData];
+        foreach ($batchSummary as $bs) {
+            $bCode = trim((string)($bs['batch_no'] ?? ''));
+            if ($bCode !== '' && $bCode !== 'UNASSIGNED' && !isset($batchHeatmaps[$bCode])) {
+                $batchHeatmaps[$bCode] = $this->productModel->getSpatialDefectHeatmap(8, 6, $bCode);
+            }
+        }
 
         require __DIR__ . '/../../templates/inspection/dashboard.php';
     }
@@ -192,6 +200,14 @@ class InspectionController
 
         $saved = $this->productModel->getById($inspectionId);
         $defects = !empty($saved['defect_details']) ? json_decode($saved['defect_details'], true) : [];
+        if (is_array($defects)) {
+            foreach ($defects as &$df) {
+                $df['defect_type_vi'] = DefectTranslator::toVietnamese((string)($df['defect_type'] ?? ''));
+            }
+            unset($df);
+        } else {
+            $defects = [];
+        }
 
         echo json_encode([
             'success'            => true,
@@ -258,12 +274,17 @@ class InspectionController
         }
 
         $data = $aiResult['data'] ?? [];
+        $liveDefectsList = is_array($data['defects'] ?? null) ? $data['defects'] : [];
+        foreach ($liveDefectsList as &$ldf) {
+            $ldf['defect_type_vi'] = DefectTranslator::toVietnamese((string)($ldf['defect_type'] ?? ''));
+        }
+        unset($ldf);
         echo json_encode([
             'success'            => true,
             'status'             => $data['status'] ?? 'OK',
             'defect_count'       => (int)($data['defect_count'] ?? 0),
             'processing_time_ms' => $data['processing_time_ms'] ?? null,
-            'defects'            => $data['defects'] ?? [],
+            'defects'            => $liveDefectsList,
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -541,12 +562,28 @@ class InspectionController
                             );
 
                             $savedRow = $this->productModel->getById($inspectionId);
+                            $savedDefects = !empty($savedRow['defect_details']) ? json_decode((string)$savedRow['defect_details'], true) : [];
+                            $viNames = [];
+                            if (is_array($savedDefects)) {
+                                foreach ($savedDefects as $sd) {
+                                    $viNames[] = DefectTranslator::toVietnamese((string)($sd['defect_type'] ?? ''));
+                                }
+                            }
+                            $viNames = array_values(array_unique(array_filter($viNames)));
+                            $defCntSaved = (int)($savedRow['defect_count'] ?? 0);
+                            $summaryNote = $outcome['success']
+                                ? ($defCntSaved > 0
+                                    ? ('Phát hiện ' . $defCntSaved . ' lỗi: ' . implode(', ', $viNames))
+                                    : 'Bề mặt đạt chuẩn (0 lỗi)')
+                                : $outcome['error'];
+
                             $batchResults[] = [
-                                'filename'     => $singleFile['name'],
-                                'product_code' => $productCode,
-                                'status'       => $savedRow['final_status'] ?? 'PENDING',
-                                'id'           => $inspectionId,
-                                'note'         => $outcome['success'] ? ('Phát hiện ' . (int)($savedRow['defect_count'] ?? 0) . ' lỗi') : $outcome['error'],
+                                'filename'        => $singleFile['name'],
+                                'product_code'    => $productCode,
+                                'status'          => $savedRow['final_status'] ?? 'PENDING',
+                                'id'              => $inspectionId,
+                                'defect_names_vi' => $viNames,
+                                'note'            => $summaryNote,
                             ];
                         }
                     }
@@ -558,17 +595,29 @@ class InspectionController
     }
 
     /**
-     * Thử lại chấm điểm AI hàng loạt cho tối đa 10 bản ghi PENDING
+     * Chạy test lại AI hàng loạt cho tối đa 10 bản ghi (hỗ trợ cả PENDING hoặc test lại các mẫu đã quét)
      */
     public function bulkRetry(): void
     {
-        AuthController::requireAuth();
+        $user = AuthController::requireAuth();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
             header('Location: index.php?page=inspection');
             exit;
         }
 
-        $pendingRows = $this->productModel->getAll('PENDING', '', 1, 10);
+        $mode = (string)($_POST['retest_mode'] ?? 'pending');
+        $filterStatus = trim((string)($_POST['filter_status'] ?? ''));
+        $filterKeyword = trim((string)($_POST['filter_keyword'] ?? ''));
+
+        if ($mode === 'recent') {
+            $targetRows = $this->productModel->getAll($filterStatus !== '' ? $filterStatus : null, $filterKeyword, 1, 10);
+        } else {
+            $targetRows = $this->productModel->getAll('PENDING', '', 1, 10);
+        }
+
+        $registryModel = new ModelRegistryModel();
+        $defaultThreshold = $registryModel->getActiveDefaultThreshold();
+
         $publicRoot = __DIR__ . '/../../public/';
         $storageDir = $publicRoot . 'storage';
         $resultsDir = $publicRoot . 'storage/results/';
@@ -576,28 +625,41 @@ class InspectionController
             mkdir($resultsDir, 0755, true);
         }
 
-        foreach ($pendingRows as $row) {
+        $retestedCount = 0;
+        foreach ($targetRows as $row) {
             $relStorage = preg_replace('#^storage/#', '', ltrim((string)($row['original_image'] ?? ''), '/')) ?? '';
             $imgPath = SecurityHelper::resolvePathWithin($storageDir, $relStorage);
             if ($imgPath === null) {
                 continue;
             }
-            $this->runAiAndPersist(
+            $outcome = $this->runAiAndPersist(
                 (int)$row['id'],
                 $imgPath,
                 (string)$row['product_code'],
-                0.45,
+                $defaultThreshold,
                 false,
-                $resultsDir
+                $resultsDir,
+                (int)$user['id'],
+                (string)($row['final_status'] ?? 'PENDING')
             );
+            if ($outcome['success']) {
+                $retestedCount++;
+            }
         }
 
-        header('Location: index.php?page=inspection');
+        $qs = 'page=inspection&retested=' . $retestedCount;
+        if ($filterStatus !== '') {
+            $qs .= '&status=' . urlencode($filterStatus);
+        }
+        if ($filterKeyword !== '') {
+            $qs .= '&keyword=' . urlencode($filterKeyword);
+        }
+        header('Location: index.php?' . $qs);
         exit;
     }
 
     /**
-     * Thử lại chấm điểm AI cho bản ghi đang ở trạng thái Chưa chấm (PENDING/ERROR)
+     * Chạy test lại AI cho bất kỳ bản ghi kiểm định nào (cả mẫu đã quét OK/DEFECT lẫn mẫu PENDING)
      */
     public function retry(): void
     {
@@ -614,6 +676,7 @@ class InspectionController
         }
 
         $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+        $returnTo = (string)($_POST['return_to'] ?? 'detail');
         $inspection = $this->productModel->getById($id);
 
         if (!$inspection) {
@@ -639,6 +702,9 @@ class InspectionController
             : $defaultThreshold;
         $confThreshold = max(0.05, min(0.99, $confThreshold));
         $enhanceContrast = isset($_POST['enhance_contrast']);
+        $tiledInference = isset($_POST['tiled_inference']);
+        $useTta = isset($_POST['use_tta']);
+        $ensemble = isset($_POST['ensemble']);
         $previousStatus = $inspection['final_status'] ?? 'PENDING';
 
         $outcome = $this->runAiAndPersist(
@@ -649,8 +715,26 @@ class InspectionController
             $enhanceContrast,
             $resultsDir,
             (int)$user['id'],
-            $previousStatus
+            $previousStatus,
+            $tiledInference,
+            $useTta,
+            $ensemble
         );
+
+        if ($returnTo === 'queue') {
+            $qs = 'page=inspection&retested=' . ($outcome['success'] ? '1' : '0') . '&retest_code=' . urlencode((string)$inspection['product_code']);
+            if (!empty($_POST['filter_status'])) {
+                $qs .= '&status=' . urlencode((string)$_POST['filter_status']);
+            }
+            if (!empty($_POST['filter_keyword'])) {
+                $qs .= '&keyword=' . urlencode((string)$_POST['filter_keyword']);
+            }
+            if (!$outcome['success']) {
+                $qs .= '&warning=' . urlencode((string)$outcome['error']);
+            }
+            header('Location: index.php?' . $qs);
+            exit;
+        }
 
         if ($outcome['success']) {
             header("Location: index.php?page=inspection_detail&id={$id}&status=retry_success");
@@ -695,6 +779,14 @@ class InspectionController
             $modelVersion = $data['model_version'] ?? null;
             $processingTimeMs = isset($data['processing_time_ms']) ? (float)$data['processing_time_ms'] : null;
             $defectsList = is_array($data['defects'] ?? null) ? $data['defects'] : [];
+            $viSummaryNames = [];
+            foreach ($defectsList as &$dItem) {
+                $code = (string)($dItem['defect_type'] ?? 'unknown');
+                $viLabel = DefectTranslator::toVietnamese($code);
+                $dItem['defect_type_vi'] = $viLabel;
+                $viSummaryNames[] = $viLabel;
+            }
+            unset($dItem);
             $defectDetails = json_encode($defectsList, JSON_UNESCAPED_UNICODE);
 
             $relativeResultPath = null;
@@ -722,13 +814,14 @@ class InspectionController
             );
 
             $actionName = $triggeredByUserId ? 'AI_RETRY_SUCCESS' : 'AI_INFERRED';
+            $viListText = !empty($viSummaryNames) ? (' [' . implode(', ', array_unique($viSummaryNames)) . ']') : '';
             $this->historyModel->log(
                 $inspectionId,
                 $actionName,
                 $previousStatus,
                 $aiStatus,
                 $triggeredByUserId,
-                "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật, max conf: {$maxConf})"
+                "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật{$viListText}, max conf: {$maxConf})"
             );
 
             return ['success' => true, 'error' => null];

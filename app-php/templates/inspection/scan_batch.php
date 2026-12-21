@@ -64,10 +64,28 @@ $batchResults = $batchResults ?? [];
                                     <span class="status-pill status-neutral"><?= htmlspecialchars((string)($r['status'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td class="small text-muted"><?= htmlspecialchars((string)($r['note'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td class="small">
+                                <?php if (!empty($r['defect_names_vi']) && is_array($r['defect_names_vi'])): ?>
+                                    <div class="d-flex flex-wrap gap-1 mb-1">
+                                        <?php foreach ($r['defect_names_vi'] as $vName): ?>
+                                            <span class="status-pill status-defect" style="font-size: 0.74rem;"><?= htmlspecialchars((string)$vName, ENT_QUOTES, 'UTF-8') ?></span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+                                <span class="text-muted"><?= htmlspecialchars((string)($r['note'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
+                            </td>
                             <td class="text-end">
                                 <?php if (!empty($r['id'])): ?>
-                                    <a href="index.php?page=inspection_detail&id=<?= (int)$r['id'] ?>" class="btn btn-sm btn-outline-primary">Mở</a>
+                                    <div class="d-inline-flex gap-1">
+                                        <form method="POST" action="index.php?page=inspection_retry" class="m-0">
+                                            <?= \App\Services\SecurityHelper::csrfField() ?>
+                                            <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-info" title="Chạy test lại mẫu này">
+                                                <i class="bi bi-arrow-repeat"></i> Test lại
+                                            </button>
+                                        </form>
+                                        <a href="index.php?page=inspection_detail&id=<?= (int)$r['id'] ?>" class="btn btn-sm btn-outline-primary">Mở</a>
+                                    </div>
                                 <?php endif; ?>
                             </td>
                         </tr>

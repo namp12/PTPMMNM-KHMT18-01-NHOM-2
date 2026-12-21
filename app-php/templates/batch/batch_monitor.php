@@ -3,9 +3,30 @@ $pageTitle = 'Lô sản xuất & Danh mục Khuyết tật';
 ob_start();
 $batches = $batches ?? [];
 $defectCatalog = $defectCatalog ?? [];
+$batchHeatmaps = $batchHeatmaps ?? [];
+$defaultHeatmapBatch = !empty($batches[0]['batch_no']) ? (string)$batches[0]['batch_no'] : '';
 ?>
 
-<div x-data="{ activeTab: 'batches', showCreateForm: false, statusFilter: 'ALL' }">
+<div x-data='{
+        activeTab: "batches",
+        showCreateForm: false,
+        statusFilter: "ALL",
+        selectedBatchHeatmap: <?= json_encode($defaultHeatmapBatch, JSON_UNESCAPED_UNICODE) ?>,
+        heatmaps: <?= json_encode($batchHeatmaps, JSON_UNESCAPED_UNICODE) ?>,
+        currentHm() {
+            return this.heatmaps[this.selectedBatchHeatmap] || { cols: 8, rows: 6, grid: Array.from({length: 6}, () => Array(8).fill(0)), max_cell: 0, total_boxes: 0, hotspot_label: "Chưa có điểm nóng" };
+        },
+        cellStyle(cnt) {
+            const maxVal = Math.max(1, Number(this.currentHm().max_cell || 1));
+            const n = Number(cnt || 0);
+            if (n === 0) return "background: rgba(148,163,184,0.08); color: inherit; font-size: 0.78rem;";
+            const ratio = n / maxVal;
+            const alpha = (0.20 + 0.78 * ratio).toFixed(2);
+            const bg = ratio >= 0.65 ? `rgba(220,38,38,${alpha})` : `rgba(234,88,12,${alpha})`;
+            const fg = ratio >= 0.50 ? "#ffffff" : "inherit";
+            return `background: ${bg}; color: ${fg}; font-size: 0.78rem;`;
+        }
+     }'>
     <div class="page-header">
         <div>
             <div class="page-eyebrow">
@@ -117,6 +138,53 @@ $defectCatalog = $defectCatalog ?? [];
             </div>
         </div>
 
+        <!-- Interactive Per-Batch Spatial Defect Heatmap -->
+        <?php if (!empty($batches)): ?>
+            <div class="qc-card mb-4" x-ref="batchHeatmapCard" style="border-left: 4px solid var(--qc-defect);">
+                <div class="qc-card-header flex-wrap gap-2">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-grid-3x3-gap-fill text-danger"></i>
+                        <span>Bản đồ nhiệt vị trí khuyết tật theo Lô</span>
+                        <code class="ms-1 text-primary" x-text="selectedBatchHeatmap"></code>
+                    </h2>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <label for="batch_hm_select" class="small text-muted mb-0">Chọn lô:</label>
+                        <select id="batch_hm_select" class="form-select form-select-sm font-mono" style="width: auto; min-width: 190px;" x-model="selectedBatchHeatmap">
+                            <?php foreach ($batches as $hb): ?>
+                                <option value="<?= htmlspecialchars((string)$hb['batch_no'], ENT_QUOTES, 'UTF-8') ?>">
+                                    <?= htmlspecialchars((string)$hb['batch_no'] . ' (' . (int)($hb['defect_count'] ?? 0) . ' mẫu lỗi)', ENT_QUOTES, 'UTF-8') ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <span class="status-pill status-defect font-mono" x-text="currentHm().total_boxes + ' vùng lỗi'"></span>
+                    </div>
+                </div>
+                <div class="qc-card-body">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 small text-muted mb-2 font-mono">
+                        <span>&larr; Mép trái băng chuyền</span>
+                        <span>Điểm nóng của lô: <strong class="text-danger" x-text="currentHm().hotspot_label"></strong></span>
+                        <span>Mép phải &rarr;</span>
+                    </div>
+                    <div class="p-2 rounded-3 border" style="background: var(--qc-surface-subtle);">
+                        <template x-for="(rowCells, rIdx) in currentHm().grid" :key="rIdx">
+                            <div class="d-flex gap-1 mb-1">
+                                <template x-for="(cnt, cIdx) in rowCells" :key="cIdx">
+                                    <div class="flex-fill text-center rounded-2 py-2 font-mono fw-semibold"
+                                         :style="cellStyle(cnt)"
+                                         :title="`Lô ${selectedBatchHeatmap} — Ô [Hàng ${rIdx + 1}, Cột ${cIdx + 1}]: ${cnt} khuyết tật`"
+                                         x-text="cnt"></div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2 small text-muted">
+                        <span>Bấm nút <strong>Bản đồ nhiệt</strong> ở từng dòng lô bên dưới để chuyển nhanh giữa các lô sản xuất.</span>
+                        <span class="font-mono" style="font-size: 0.72rem;">Mật độ lỗi: Thấp &rarr; Cao</span>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+
         <!-- Batches Table -->
         <div class="qc-card overflow-hidden">
             <div class="table-responsive">
@@ -208,6 +276,12 @@ $defectCatalog = $defectCatalog ?? [];
                                     </td>
                                     <td class="text-end">
                                         <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                            <button type="button"
+                                                    class="btn btn-outline-danger btn-sm"
+                                                    title="Xem bản đồ nhiệt vị trí lỗi của lô này"
+                                                    @click="selectedBatchHeatmap = '<?= htmlspecialchars((string)$b['batch_no'], ENT_QUOTES, 'UTF-8') ?>'; $refs.batchHeatmapCard?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })">
+                                                <i class="bi bi-grid-3x3-gap-fill"></i> Bản đồ nhiệt
+                                            </button>
                                             <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm" title="In biên bản nghiệm thu lô">
                                                 <i class="bi bi-printer"></i> In
                                             </a>

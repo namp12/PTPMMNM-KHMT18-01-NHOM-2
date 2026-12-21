@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Config\Database;
+use App\Services\DefectTranslator;
 use PDO;
 
 class BatchModel
@@ -12,6 +13,31 @@ class BatchModel
     public function __construct()
     {
         $this->db = Database::getConnection();
+        $this->ensureActionPlansTable();
+    }
+
+    private function ensureActionPlansTable(): void
+    {
+        try {
+            $this->db->exec("
+                CREATE TABLE IF NOT EXISTS batch_action_plans (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    batch_no VARCHAR(64) NOT NULL,
+                    recommended_action VARCHAR(32) NOT NULL DEFAULT 'REINSPECT',
+                    reason TEXT NOT NULL,
+                    owner_id INT UNSIGNED NULL,
+                    due_date DATE NULL,
+                    status ENUM('OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED') NOT NULL DEFAULT 'OPEN',
+                    created_by INT UNSIGNED NULL,
+                    completed_at DATETIME NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX idx_bap_batch (batch_no)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        } catch (\Throwable $e) {
+            // Ignore on read-only DB users
+        }
     }
 
     /**
@@ -205,9 +231,14 @@ class BatchModel
             $stmt = $this->db->prepare("SELECT d.defect_code, COALESCE(c.display_name_vi, d.defect_code) AS defect_name, COUNT(*) AS occurrence_count FROM inspections i JOIN inspection_defects d ON d.inspection_id = i.id LEFT JOIN defect_catalog c ON c.code = d.defect_code WHERE i.batch_no = :batch_no AND d.is_false_positive = 0 GROUP BY d.defect_code, c.display_name_vi ORDER BY occurrence_count DESC, d.defect_code ASC LIMIT 1");
             $stmt->execute([':batch_no' => $batchNo]);
             $row = $stmt->fetch() ?: [];
+            $code = (string)($row['defect_code'] ?? 'NONE');
+            $rawName = (string)($row['defect_name'] ?? '');
+            $viName = ($rawName !== '' && strtolower($rawName) !== strtolower($code))
+                ? $rawName
+                : DefectTranslator::toVietnamese($code);
             return [
-                'top_defect_code' => (string)($row['defect_code'] ?? 'NONE'),
-                'top_defect_name' => (string)($row['defect_name'] ?? 'Chưa có lỗi'),
+                'top_defect_code'  => $code,
+                'top_defect_name'  => $code === 'NONE' ? 'Chưa có lỗi' : $viName,
                 'top_defect_count' => (int)($row['occurrence_count'] ?? 0),
             ];
         } catch (\Throwable $e) {

@@ -30,6 +30,15 @@ $hasResultImg = !empty($inspection['result_image']);
         </p>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        <form method="POST" action="index.php?page=inspection_retry" class="m-0">
+            <?= \App\Services\SecurityHelper::csrfField() ?>
+            <input type="hidden" name="id" value="<?= (int)$inspection['id'] ?>">
+            <input type="hidden" name="confidence_threshold" value="<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>">
+            <button type="submit" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold" title="Quét lại ảnh gốc bằng mô hình AI hiện tại">
+                <i class="bi bi-arrow-repeat"></i>
+                <span>Chạy test lại AI</span>
+            </button>
+        </form>
         <a href="index.php?page=inspection_print&id=<?= (int)$inspection['id'] ?>" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
             <i class="bi bi-printer"></i>
             <span>In phiếu QC</span>
@@ -40,6 +49,20 @@ $hasResultImg = !empty($inspection['result_image']);
         </a>
     </div>
 </div>
+
+<?php if (($_GET['status'] ?? '') === 'retry_success'): ?>
+    <div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+        <i class="bi bi-check-circle-fill"></i>
+        <div>Đã <strong>chạy test lại mô hình AI</strong> trên ảnh gốc và cập nhật danh sách khuyết tật mới thành công!</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+    </div>
+<?php elseif (!empty($_GET['warning'])): ?>
+    <div class="alert alert-warning alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <div><?= htmlspecialchars((string)$_GET['warning'], ENT_QUOTES, 'UTF-8') ?></div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+    </div>
+<?php endif; ?>
 
 <?php if (!empty($message)): ?>
     <div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
@@ -299,12 +322,17 @@ $hasResultImg = !empty($inspection['result_image']);
                             </thead>
                             <tbody>
                                 <?php foreach ($normalizedDefects as $nd): ?>
+                                    <?php
+                                        $ndCode = (string)($nd['defect_code'] ?? 'unknown');
+                                        $ndRawVi = trim((string)($nd['display_name_vi'] ?? ''));
+                                        $ndVi = ($ndRawVi !== '' && strtolower($ndRawVi) !== strtolower(str_replace(['_', '-'], ' ', $ndCode)) && strtolower($ndRawVi) !== strtolower($ndCode))
+                                            ? $ndRawVi
+                                            : \App\Services\DefectTranslator::toVietnamese($ndCode);
+                                    ?>
                                     <tr class="<?= !empty($nd['is_false_positive']) ? 'opacity-50' : '' ?>">
                                         <td>
-                                            <span class="status-pill status-defect font-mono"><?= htmlspecialchars((string)$nd['defect_code'], ENT_QUOTES, 'UTF-8') ?></span>
-                                            <?php if (!empty($nd['display_name_vi'])): ?>
-                                                <div class="small text-muted mt-1"><?= htmlspecialchars((string)$nd['display_name_vi'], ENT_QUOTES, 'UTF-8') ?></div>
-                                            <?php endif; ?>
+                                            <div class="fw-bold text-danger"><?= htmlspecialchars($ndVi, ENT_QUOTES, 'UTF-8') ?></div>
+                                            <span class="status-pill status-neutral font-mono mt-1" style="font-size: 0.72rem;"><?= htmlspecialchars($ndCode, ENT_QUOTES, 'UTF-8') ?></span>
                                         </td>
                                         <td class="fw-semibold font-mono"><?= number_format((float)$nd['confidence'] * 100, 1) ?>%</td>
                                         <td class="font-mono small">
@@ -340,9 +368,18 @@ $hasResultImg = !empty($inspection['result_image']);
                             </thead>
                             <tbody>
                                 <?php foreach ($defects as $idx => $d): ?>
+                                    <?php
+                                        $rawCode = (string)($d['defect_type'] ?? 'unknown');
+                                        $rawVi = !empty($d['defect_type_vi'])
+                                            ? (string)$d['defect_type_vi']
+                                            : \App\Services\DefectTranslator::toVietnamese($rawCode);
+                                    ?>
                                     <tr>
                                         <td class="font-mono"><?= $idx + 1 ?></td>
-                                        <td><span class="status-pill status-defect font-mono"><?= htmlspecialchars((string)($d['defect_type'] ?? 'unknown'), ENT_QUOTES, 'UTF-8') ?></span></td>
+                                        <td>
+                                            <div class="fw-bold text-danger"><?= htmlspecialchars($rawVi, ENT_QUOTES, 'UTF-8') ?></div>
+                                            <span class="status-pill status-neutral font-mono mt-1" style="font-size: 0.72rem;"><?= htmlspecialchars($rawCode, ENT_QUOTES, 'UTF-8') ?></span>
+                                        </td>
                                         <td class="font-mono"><?= isset($d['confidence']) ? number_format((float)$d['confidence'] * 100, 1) . '%' : '--' ?></td>
                                         <td class="font-mono small">
                                             <?php
@@ -464,12 +501,12 @@ $hasResultImg = !empty($inspection['result_image']);
             <div class="qc-card-header">
                 <h2 class="qc-card-title">
                     <i class="bi bi-sliders text-info"></i>
-                    <span>Phân tích lại bằng AI</span>
+                    <span>Chạy test lại bằng AI (Tuỳ chỉnh tham số)</span>
                 </h2>
             </div>
             <div class="qc-card-body">
                 <p class="small text-muted mb-3">
-                    Thử chạy lại mô hình AI trên ảnh gốc với ngưỡng tin cậy khác hoặc bật bộ lọc CLAHE để phát hiện các vết xước mờ.
+                    Quét lại trên ảnh gốc với ngưỡng tin cậy mới hoặc bật các chế độ nâng cao (CLAHE, SAHI, TTA, Ensemble) khi đổi mô hình AI.
                 </p>
                 <form method="POST" action="index.php?page=inspection_retry">
                     <?= \App\Services\SecurityHelper::csrfField() ?>
@@ -487,13 +524,25 @@ $hasResultImg = !empty($inspection['result_image']);
                                value="<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>">
                     </div>
 
-                    <div class="form-check form-switch mb-3">
+                    <div class="form-check form-switch mb-2">
                         <input class="form-check-input" type="checkbox" id="reanalyze_clahe" name="enhance_contrast" value="1">
-                        <label class="form-check-label small fw-semibold" for="reanalyze_clahe">Áp dụng tăng cường tương phản CLAHE</label>
+                        <label class="form-check-label small fw-semibold" for="reanalyze_clahe">Tăng cường tương phản CLAHE</label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="reanalyze_sahi" name="tiled_inference" value="1">
+                        <label class="form-check-label small fw-semibold" for="reanalyze_sahi">Quét siêu chi tiết (Hybrid SAHI)</label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="reanalyze_tta" name="use_tta" value="1">
+                        <label class="form-check-label small fw-semibold" for="reanalyze_tta">Tăng cường đa góc nhìn (TTA + WBF)</label>
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="reanalyze_ensemble" name="ensemble" value="1">
+                        <label class="form-check-label small fw-semibold" for="reanalyze_ensemble">Tổ hợp đa mô hình (Ensemble)</label>
                     </div>
 
-                    <button type="submit" class="btn btn-outline-primary w-100 btn-sm fw-semibold">
-                        <i class="bi bi-arrow-repeat me-1"></i> Chạy lại phân tích AI
+                    <button type="submit" class="btn btn-primary w-100 btn-sm fw-semibold">
+                        <i class="bi bi-arrow-repeat me-1"></i> Chạy test lại AI ngay
                     </button>
                 </form>
             </div>
@@ -574,9 +623,9 @@ $hasResultImg = !empty($inspection['result_image']);
 
                     <div class="mb-2">
                         <label class="form-label small" for="manual_defect_code">Loại khuyết tật</label>
-                        <select id="manual_defect_code" name="manual_defect_code" class="form-select form-select-sm font-mono" required>
+                        <select id="manual_defect_code" name="manual_defect_code" class="form-select form-select-sm" required>
                             <?php foreach (['crazing','inclusion','patches','pitted_surface','rolled-in_scale','scratches','crease','crescent_gap','oil_spot','punching_hole','rolled_pit','silk_spot','waist_folding','water_spot','welding_line'] as $dc): ?>
-                                <option value="<?= $dc ?>"><?= $dc ?></option>
+                                <option value="<?= $dc ?>"><?= htmlspecialchars(\App\Services\DefectTranslator::formatLabel($dc), ENT_QUOTES, 'UTF-8') ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

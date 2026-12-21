@@ -7,6 +7,7 @@ $recentInspections = $recentInspections ?? [];
 $batchSummary = $batchSummary ?? [];
 $defectStats = $defectStats ?? [];
 $heatmapData = $heatmapData ?? ['cols' => 8, 'rows' => 6, 'grid' => array_fill(0, 6, array_fill(0, 8, 0)), 'max_cell' => 0, 'total_boxes' => 0, 'hotspot_label' => 'Chưa có dữ liệu'];
+$batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
 ?>
 
 <div x-data="{ chartMode: 'bar' }">
@@ -232,47 +233,61 @@ $heatmapData = $heatmapData ?? ['cols' => 8, 'rows' => 6, 'grid' => array_fill(0
     <!-- Row 2.5: Spatial Defect Heatmap (2D Surface Grid) + SPC Control Chart (p-Chart) -->
     <div class="row g-4 mb-4">
         <div class="col-lg-6">
-            <div class="qc-card h-100">
+            <div class="qc-card h-100"
+                 x-data='{
+                    hmBatch: "ALL",
+                    hmMap: <?= json_encode($batchHeatmaps, JSON_UNESCAPED_UNICODE) ?>,
+                    activeHm() {
+                        return this.hmMap[this.hmBatch] || this.hmMap["ALL"];
+                    },
+                    hmCellStyle(cnt) {
+                        const maxVal = Math.max(1, Number(this.activeHm().max_cell || 1));
+                        const n = Number(cnt || 0);
+                        if (n === 0) return "background: rgba(148, 163, 184, 0.06); color: inherit; font-size: 0.76rem;";
+                        const ratio = n / maxVal;
+                        const alpha = (0.18 + 0.78 * ratio).toFixed(2);
+                        const bg = ratio >= 0.65 ? `rgba(220, 38, 38, ${alpha})` : `rgba(234, 88, 12, ${alpha})`;
+                        const fg = ratio >= 0.5 ? "#ffffff" : "inherit";
+                        return `background: ${bg}; color: ${fg}; font-size: 0.76rem; transition: transform .12s;`;
+                    }
+                 }'>
                 <div class="qc-card-header flex-wrap gap-2">
                     <h2 class="qc-card-title">
                         <i class="bi bi-grid-3x3-gap-fill text-danger"></i>
-                        <span>Bản đồ nhiệt vị trí khuyết tật (Spatial Heatmap)</span>
+                        <span>Bản đồ nhiệt vị trí khuyết tật</span>
                     </h2>
-                    <span class="status-pill status-defect font-mono"><?= (int)($heatmapData['total_boxes'] ?? 0) ?> vùng lỗi</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <select class="form-select form-select-sm font-mono" style="width: auto; max-width: 185px;" x-model="hmBatch" aria-label="Chọn lô xem bản đồ nhiệt">
+                            <option value="ALL">Toàn dây chuyền</option>
+                            <?php foreach (array_keys($batchHeatmaps) as $bhKey): ?>
+                                <?php if ($bhKey !== 'ALL'): ?>
+                                    <option value="<?= htmlspecialchars((string)$bhKey, ENT_QUOTES, 'UTF-8') ?>">Lô: <?= htmlspecialchars((string)$bhKey, ENT_QUOTES, 'UTF-8') ?></option>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
+                        </select>
+                        <span class="status-pill status-defect font-mono" x-text="activeHm().total_boxes + ' vùng lỗi'"></span>
+                    </div>
                 </div>
                 <div class="qc-card-body">
                     <div class="d-flex justify-content-between align-items-center small text-muted mb-2 font-mono">
                         <span>&larr; Mép trái băng chuyền</span>
-                        <span>Điểm nóng: <strong class="text-danger"><?= htmlspecialchars((string)($heatmapData['hotspot_label'] ?? ''), ENT_QUOTES, 'UTF-8') ?></strong></span>
+                        <span>Điểm nóng: <strong class="text-danger" x-text="activeHm().hotspot_label"></strong></span>
                         <span>Mép phải &rarr;</span>
                     </div>
-                    <?php
-                        $hmGrid = $heatmapData['grid'] ?? [];
-                        $hmMax = max(1, (int)($heatmapData['max_cell'] ?? 1));
-                    ?>
                     <div class="p-2 rounded-3 border" style="background: var(--qc-surface-subtle);">
-                        <?php foreach ($hmGrid as $rIdx => $rowCells): ?>
+                        <template x-for="(rowCells, rIdx) in activeHm().grid" :key="rIdx">
                             <div class="d-flex gap-1 mb-1">
-                                <?php foreach ($rowCells as $cIdx => $cnt): ?>
-                                    <?php
-                                        $ratio = ((int)$cnt) / $hmMax;
-                                        $alpha = (int)$cnt === 0 ? 0.06 : round(0.18 + 0.78 * $ratio, 2);
-                                        $bg = (int)$cnt === 0
-                                            ? "rgba(148, 163, 184, {$alpha})"
-                                            : ($ratio >= 0.65 ? "rgba(220, 38, 38, {$alpha})" : "rgba(234, 88, 12, {$alpha})");
-                                        $fg = $ratio >= 0.5 && (int)$cnt > 0 ? '#ffffff' : 'inherit';
-                                    ?>
+                                <template x-for="(cnt, cIdx) in rowCells" :key="cIdx">
                                     <div class="flex-fill text-center rounded-2 py-2 font-mono small fw-semibold"
-                                         style="background: <?= $bg ?>; color: <?= $fg ?>; font-size: 0.76rem; transition: transform .12s;"
-                                         title="Vùng [Hàng <?= $rIdx + 1 ?>, Cột <?= $cIdx + 1 ?>]: <?= (int)$cnt ?> khuyết tật">
-                                        <?= (int)$cnt ?>
-                                    </div>
-                                <?php endforeach; ?>
+                                         :style="hmCellStyle(cnt)"
+                                         :title="`Vùng [Hàng ${rIdx + 1}, Cột ${cIdx + 1}]: ${cnt} khuyết tật`"
+                                         x-text="cnt"></div>
+                                </template>
                             </div>
-                        <?php endforeach; ?>
+                        </template>
                     </div>
                     <div class="d-flex justify-content-between align-items-center mt-2 small text-muted">
-                        <span>Phát hiện lệch trục con lăn / vùng mài mòn lặp lại theo tọa độ (cx, cy).</span>
+                        <span>Chọn từng lô để xem phân bố tọa độ (cx, cy) riêng của lô đó.</span>
                         <span class="font-mono" style="font-size: 0.72rem;">Thấp &rarr; Cao</span>
                     </div>
                 </div>

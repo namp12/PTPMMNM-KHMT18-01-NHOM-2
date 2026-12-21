@@ -44,9 +44,22 @@ $totalPages = (int)($totalPages ?? 1);
             <?php if ((int)($stats['pending_count'] ?? 0) > 0): ?>
                 <form method="POST" action="index.php?page=inspection_bulk_retry" class="m-0">
                     <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <input type="hidden" name="retest_mode" value="pending">
                     <button type="submit" class="btn btn-warning btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold" title="Chạy lại AI cho tối đa 10 bản ghi chưa chấm">
                         <i class="bi bi-arrow-clockwise"></i>
                         <span>Thử lại Pending (<?= (int)$stats['pending_count'] ?>)</span>
+                    </button>
+                </form>
+            <?php endif; ?>
+            <?php if (!empty($inspections)): ?>
+                <form method="POST" action="index.php?page=inspection_bulk_retry" class="m-0">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <input type="hidden" name="retest_mode" value="recent">
+                    <input type="hidden" name="filter_status" value="<?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="filter_keyword" value="<?= htmlspecialchars($keyword, ENT_QUOTES, 'UTF-8') ?>">
+                    <button type="submit" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1 px-3 fw-semibold" title="Chạy test lại AI trên tối đa 10 mẫu đang hiển thị">
+                        <i class="bi bi-arrow-repeat"></i>
+                        <span>Test lại loạt mẫu</span>
                     </button>
                 </form>
             <?php endif; ?>
@@ -71,6 +84,20 @@ $totalPages = (int)($totalPages ?? 1);
     </div>
 
     <!-- KPI Strip -->
+    <?php if (isset($_GET['retested'])): ?>
+        <?php $rtCnt = (int)$_GET['retested']; ?>
+        <div class="alert <?= $rtCnt > 0 ? 'alert-success' : 'alert-warning' ?> alert-dismissible fade show d-flex align-items-center gap-2 mb-3" role="alert">
+            <i class="bi <?= $rtCnt > 0 ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?>"></i>
+            <div>
+                <?php if ($rtCnt > 0): ?>
+                    Đã chạy test lại AI thành công <strong><?= $rtCnt ?></strong> mẫu<?= !empty($_GET['retest_code']) ? (' (<code>' . htmlspecialchars((string)$_GET['retest_code'], ENT_QUOTES, 'UTF-8') . '</code>)') : '' ?>!
+                <?php else: ?>
+                    Không thể chạy test lại mẫu<?= !empty($_GET['warning']) ? (': ' . htmlspecialchars((string)$_GET['warning'], ENT_QUOTES, 'UTF-8')) : '.' ?>
+                <?php endif; ?>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+        </div>
+    <?php endif; ?>
     <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3">
             <div class="kpi-card">
@@ -268,6 +295,21 @@ $totalPages = (int)($totalPages ?? 1);
                                     <span class="font-mono fw-semibold" style="color: <?= ((int)($item['defect_count'] ?? 0) > 0) ? 'var(--qc-defect)' : 'var(--qc-ok)' ?>;">
                                         <?= (int)($item['defect_count'] ?? 0) ?> lỗi
                                     </span>
+                                    <?php
+                                        $itemDefects = !empty($item['defect_details']) ? json_decode((string)$item['defect_details'], true) : [];
+                                        if (is_array($itemDefects) && !empty($itemDefects)):
+                                            $itemViNames = [];
+                                            foreach ($itemDefects as $idf) {
+                                                $itemViNames[] = !empty($idf['defect_type_vi'])
+                                                    ? (string)$idf['defect_type_vi']
+                                                    : \App\Services\DefectTranslator::toVietnamese((string)($idf['defect_type'] ?? ''));
+                                            }
+                                            $itemViNames = array_values(array_unique(array_filter($itemViNames)));
+                                    ?>
+                                        <div class="small text-muted text-truncate" style="max-width: 190px;" title="<?= htmlspecialchars(implode(', ', $itemViNames), ENT_QUOTES, 'UTF-8') ?>">
+                                            <?= htmlspecialchars(implode(', ', $itemViNames), ENT_QUOTES, 'UTF-8') ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="font-mono small">
                                     <?= ($item['confidence_score'] ?? null) !== null ? number_format((float)$item['confidence_score'] * 100, 1) . '%' : '--' ?>
@@ -277,15 +319,18 @@ $totalPages = (int)($totalPages ?? 1);
                                 </td>
                                 <td class="text-end">
                                     <div class="d-inline-flex align-items-center gap-1">
-                                        <?php if (($item['ai_status'] ?? '') === 'PENDING' || ($item['ai_status'] ?? '') === 'ERROR'): ?>
-                                            <form method="POST" action="index.php?page=inspection_retry" class="m-0">
-                                                <?= \App\Services\SecurityHelper::csrfField() ?>
-                                                <input type="hidden" name="id" value="<?= (int)$item['id'] ?>">
-                                                <button type="submit" class="btn btn-warning btn-sm" title="Thử lại chấm AI">
-                                                    <i class="bi bi-arrow-clockwise"></i> Thử lại
-                                                </button>
-                                            </form>
-                                        <?php endif; ?>
+                                        <form method="POST" action="index.php?page=inspection_retry" class="m-0">
+                                            <?= \App\Services\SecurityHelper::csrfField() ?>
+                                            <input type="hidden" name="id" value="<?= (int)$item['id'] ?>">
+                                            <input type="hidden" name="return_to" value="queue">
+                                            <input type="hidden" name="filter_status" value="<?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?>">
+                                            <input type="hidden" name="filter_keyword" value="<?= htmlspecialchars($keyword, ENT_QUOTES, 'UTF-8') ?>">
+                                            <button type="submit"
+                                                    class="btn <?= (($item['ai_status'] ?? '') === 'PENDING' || ($item['ai_status'] ?? '') === 'ERROR') ? 'btn-warning' : 'btn-outline-info' ?> btn-sm"
+                                                    title="Chạy test lại AI trên ảnh gốc">
+                                                <i class="bi bi-arrow-repeat"></i> Test lại
+                                            </button>
+                                        </form>
                                         <button type="button"
                                                 class="btn btn-outline-secondary btn-sm"
                                                 title="Xem nhanh ảnh"
@@ -375,6 +420,13 @@ $totalPages = (int)($totalPages ?? 1);
                 </div>
                 <div class="qc-card-header border-top border-bottom-0 justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary btn-sm" @click="previewOpen = false">Đóng (Esc)</button>
+                    <form method="POST" action="index.php?page=inspection_retry" class="m-0">
+                        <?= \App\Services\SecurityHelper::csrfField() ?>
+                        <input type="hidden" name="id" :value="previewId">
+                        <button type="submit" class="btn btn-outline-info btn-sm">
+                            <i class="bi bi-arrow-repeat me-1"></i>Chạy test lại AI
+                        </button>
+                    </form>
                     <a :href="'index.php?page=inspection_detail&id=' + previewId" class="btn btn-primary btn-sm px-3">
                         Mở trang chi tiết &rarr;
                     </a>

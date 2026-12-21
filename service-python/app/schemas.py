@@ -1,5 +1,37 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
+
+DEFECT_NAMES_VI: Dict[str, str] = {
+    "crazing": "Vết rạn chân chim",
+    "inclusion": "Tạp chất bề mặt",
+    "inclusion_gc10": "Tạp chất xỉ cán",
+    "patches": "Mảng bám / Ố màu",
+    "pitted_surface": "Rỗ bề mặt",
+    "rolled-in_scale": "Vảy cán oxit",
+    "rolled_in_scale": "Vảy cán oxit",
+    "scratches": "Vết trầy xước",
+    "crease": "Nếp gấp / Vết nhăn",
+    "crescent_gap": "Khuyết mép lưỡi liềm",
+    "oil_spot": "Vết dầu loang",
+    "punching": "Lỗi đột lỗ / Thủng",
+    "punching_hole": "Lỗi đột lỗ / Thủng",
+    "rolled_pit": "Hố rỗ trục cán",
+    "silk_spot": "Vết xước sợi mảnh",
+    "waist_folding": "Nếp gấp ngang tấm",
+    "water_spot": "Vết đọng nước / Ẩm",
+    "welding_line": "Đường hàn nối băng",
+}
+
+
+def translate_defect_name_vi(defect_type: str) -> str:
+    key = (defect_type or "").strip().lower()
+    if key in DEFECT_NAMES_VI:
+        return DEFECT_NAMES_VI[key]
+    alt = key.replace("-", "_")
+    if alt in DEFECT_NAMES_VI:
+        return DEFECT_NAMES_VI[alt]
+    return defect_type or "Khuyết tật không xác định"
+
 
 class BoundingBox(BaseModel):
     x1: int = Field(..., description="Tọa độ góc trên bên trái x")
@@ -8,9 +40,14 @@ class BoundingBox(BaseModel):
     y2: int = Field(..., description="Tọa độ góc dưới bên phải y")
 
 class DefectItem(BaseModel):
-    defect_type: str = Field(..., description="Tên loại lỗi bề mặt")
+    defect_type: str = Field(..., description="Tên mã lớp lỗi bề mặt")
+    defect_type_vi: str = Field("", description="Tên tiếng Việt của loại lỗi bề mặt")
     confidence: float = Field(..., description="Độ tin cậy của phát hiện (0.0 - 1.0)")
     box: BoundingBox = Field(..., description="Tọa độ bounding box")
+
+    def model_post_init(self, __context) -> None:
+        if not self.defect_type_vi:
+            self.defect_type_vi = translate_defect_name_vi(self.defect_type)
 
 class ImageQualityReport(BaseModel):
     sharpness_score: float = Field(..., description="Độ sắc nét (phương sai Laplacian)")

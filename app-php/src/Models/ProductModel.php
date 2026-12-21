@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Config\Database;
+use App\Services\DefectTranslator;
 use PDO;
 
 class ProductModel
@@ -207,32 +208,45 @@ class ProductModel
                 if (is_array($defectsList)) {
                     $this->db->prepare("DELETE FROM inspection_defects WHERE inspection_id = :id")->execute([':id' => $id]);
                     $ensureCatalog = $this->db->prepare("
-                        INSERT IGNORE INTO defect_catalog (code, display_name_vi, severity_level, description)
-                        VALUES (:code, :name, 'MEDIUM', 'Lớp lỗi tự động đồng bộ từ mô hình AI')
+                        INSERT INTO defect_catalog (code, display_name_vi, severity_level, recommended_action, description)
+                        VALUES (:code, :name, :sev, :act, :desc)
+                        ON DUPLICATE KEY UPDATE
+                            display_name_vi = VALUES(display_name_vi),
+                            recommended_action = COALESCE(NULLIF(recommended_action, ''), VALUES(recommended_action))
                     ");
                     $insDefect = $this->db->prepare("
                         INSERT INTO inspection_defects
-                        (inspection_id, defect_code, confidence, bbox_x1, bbox_y1, bbox_x2, bbox_y2, severity)
+                        (inspection_id, defect_code, confidence, bbox_x1, bbox_y1, bbox_x2, bbox_y2, area_px, severity)
                         VALUES
-                        (:inspection_id, :defect_code, :confidence, :x1, :y1, :x2, :y2, :severity)
+                        (:inspection_id, :defect_code, :confidence, :x1, :y1, :x2, :y2, :area_px, :severity)
                     ");
                     foreach ($defectsList as $d) {
                         $box = $d['box'] ?? [];
                         $defectCode = substr(trim((string)($d['defect_type'] ?? 'unknown')), 0, 64) ?: 'unknown';
+                        $meta = DefectTranslator::getMetadata($defectCode);
                         $ensureCatalog->execute([
                             ':code' => $defectCode,
-                            ':name' => ucfirst(str_replace(['_', '-'], ' ', $defectCode)),
+                            ':name' => $meta['vi'],
+                            ':sev'  => $meta['severity'],
+                            ':act'  => $meta['action'],
+                            ':desc' => $meta['desc'],
                         ]);
                         $conf = (float)($d['confidence'] ?? 0);
                         $severity = $conf >= 0.85 ? 'HIGH' : ($conf >= 0.65 ? 'MEDIUM' : 'LOW');
+                        $x1 = (int)($box['x1'] ?? 0);
+                        $y1 = (int)($box['y1'] ?? 0);
+                        $x2 = (int)($box['x2'] ?? 0);
+                        $y2 = (int)($box['y2'] ?? 0);
+                        $areaPx = max(0, ($x2 - $x1) * ($y2 - $y1));
                         $insDefect->execute([
                             ':inspection_id' => $id,
                             ':defect_code'   => $defectCode,
                             ':confidence'    => $conf,
-                            ':x1'            => (int)($box['x1'] ?? 0),
-                            ':y1'            => (int)($box['y1'] ?? 0),
-                            ':x2'            => (int)($box['x2'] ?? 0),
-                            ':y2'            => (int)($box['y2'] ?? 0),
+                            ':x1'            => $x1,
+                            ':y1'            => $y1,
+                            ':x2'            => $x2,
+                            ':y2'            => $y2,
+                            ':area_px'       => $areaPx,
                             ':severity'      => $severity,
                         ]);
                     }
@@ -431,12 +445,13 @@ class ProductModel
     }
 
     /**
-     * Tính Bản đồ nhiệt vị trí khuyết tật 2D (Spatial Defect Heatmap cols x rows) trên bề mặt sản phẩm
+     * Tính Bản đồ nhiệt vị trí khuyết tật 2D (Spatial Defect Heatmap cols x rows) toàn hệ thống hoặc theo từng Lô (batch_no)
      */
-    public function getSpatialDefectHeatmap(int $cols = 8, int $rows = 6): array
+    public function getSpatialDefectHeatmap(int $cols = 8, int $rows = 6, ?string $batchNo = null): array
     {
         $cols = max(2, min(16, $cols));
         $rows = max(2, min(16, $rows));
+        $cleanBatch = ($batchNo !== null && trim($batchNo) !== '') ? trim($batchNo) : null;
         $grid = array_fill(0, $rows, array_fill(0, $cols, 0));
         $totalBoxes = 0;
         $publicRoot = realpath(__DIR__ . '/../../public') ?: (__DIR__ . '/../../public');
@@ -460,14 +475,20 @@ class ProductModel
         };
 
         try {
-            $stmt = $this->db->query("
+            $sql = "
                 SELECT d.bbox_x1, d.bbox_y1, d.bbox_x2, d.bbox_y2, i.original_image
                 FROM inspection_defects d
                 INNER JOIN inspections i ON i.id = d.inspection_id
                 WHERE d.is_false_positive = 0 AND i.final_status = 'DEFECT'
-                ORDER BY d.id DESC
-                LIMIT 500
-            ");
+            ";
+            $params = [];
+            if ($cleanBatch !== null) {
+                $sql .= " AND i.batch_no = :batch_no";
+                $params[':batch_no'] = $cleanBatch;
+            }
+            $sql .= " ORDER BY d.id DESC LIMIT 500";
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($params);
             $rowsData = $stmt->fetchAll();
             foreach ($rowsData as $r) {
                 [$w, $h] = $resolveDims((string)($r['original_image'] ?? ''));
@@ -484,13 +505,19 @@ class ProductModel
 
         if ($totalBoxes === 0) {
             try {
-                $stmt = $this->db->query("
+                $sql = "
                     SELECT original_image, defect_details
                     FROM inspections
                     WHERE final_status = 'DEFECT' AND defect_details IS NOT NULL
-                    ORDER BY id DESC
-                    LIMIT 300
-                ");
+                ";
+                $params = [];
+                if ($cleanBatch !== null) {
+                    $sql .= " AND batch_no = :batch_no";
+                    $params[':batch_no'] = $cleanBatch;
+                }
+                $sql .= " ORDER BY id DESC LIMIT 300";
+                $stmt = $this->db->prepare($sql);
+                $stmt->execute($params);
                 foreach ($stmt->fetchAll() as $r) {
                     $list = json_decode((string)$r['defect_details'], true);
                     if (!is_array($list)) {
@@ -532,6 +559,7 @@ class ProductModel
         $yZone = $hotR < ($rows / 3) ? 'Đầu tấm' : ($hotR >= (2 * $rows / 3) ? 'Cuối tấm' : 'Giữa tấm');
 
         return [
+            'batch_no'      => $cleanBatch ?? 'ALL',
             'cols'          => $cols,
             'rows'          => $rows,
             'grid'          => $grid,
