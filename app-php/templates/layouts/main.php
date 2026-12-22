@@ -49,7 +49,14 @@ $navManage = [
         'href' => 'index.php?page=batches',
         'icon' => 'bi-boxes',
         'label' => 'Lô sản xuất & Hold',
-        'match' => ['batches'],
+        'match' => ['batches', 'batch_detail'],
+    ],
+    [
+        'id' => 'standards',
+        'href' => 'index.php?page=standards',
+        'icon' => 'bi-rulers',
+        'label' => 'Tiêu chuẩn & Rules',
+        'match' => ['standards'],
     ],
     [
         'id' => 'ncr',

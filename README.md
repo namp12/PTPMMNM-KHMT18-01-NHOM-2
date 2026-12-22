@@ -91,7 +91,7 @@ docker compose ps
 - **Web Trạm QC:** `http://127.0.0.1:8080/index.php?page=login` *(Topbar hiển thị pill **AI: Online**)*
 - **Swagger API AI:** `http://127.0.0.1:8000/docs`
 - **Health Check AI:** `http://127.0.0.1:8000/health`
-- **Tài khoản mẫu (mật khẩu chung `password`):** `qc_operator` · `qc_lead` · `admin`
+- **Tài khoản mẫu (mật khẩu chung `password`):** `qc_operator` · `qc_lead` · `qa_manager` · `admin`
 
 ---
 
@@ -185,9 +185,10 @@ PTPMMNM-KHMT18-01-NHOM-2/
 ---
 
 ## 6. Kiểm thử & Tài liệu tham khảo
-- **PHP Tests:** `php app-php/tests/run_tests.php` (**`22 PASS / 0 FAIL`**).
+- **PHP Tests:** `php app-php/tests/run_tests.php` (**`34 PASS / 0 FAIL`**).
+- **Chạy Migration có phiên bản:** `php scripts/migrate_db.php` (`001_schema.sql` &rarr; `004_qms_phase1_foundation.sql`).
 - **Python Tests:** `pytest service-python/tests/ -v`.
-- **Tài liệu chi tiết:** [service-python/README.md](service-python/README.md) · [app-php/README.md](app-php/README.md) · [implementation_plan.md](docs/implementation_plan.md) · [system_requirements.md](docs/system_requirements.md) · [api_spec.md](docs/api_spec.md) · [model_sources.md](docs/model_sources.md) · [deployment_guide.md](docs/deployment_guide.md).
+- **Tài liệu chi tiết:** [data_dictionary.md](docs/data_dictionary.md) · [quality_workflow.md](docs/quality_workflow.md) · [ai_validation_report.md](docs/ai_validation_report.md) · [service-python/README.md](service-python/README.md) · [app-php/README.md](app-php/README.md) · [api_spec.md](docs/api_spec.md) · [deployment_guide.md](docs/deployment_guide.md).
 
 ---
 
@@ -202,12 +203,12 @@ PTPMMNM-KHMT18-01-NHOM-2/
 | 5 | **Optical Studio & Sửa nhãn thủ công (`Audit Trail`)** | Hoàn thành | `100%` | `inspection_review.php` (Song song, Thanh kéo Trước/Sau, Zoom, Đánh dấu giả) |
 | 6 | **Khoanh vùng lỗi thủ công (`Manual BBox Annotator`)** | Hoàn thành | `100%` | `InspectionController::detail()`, `inspection_review.php` (`MANUAL_BBOX`) |
 | 7 | **Xử lý hàng đợi Pending (Đơn lẻ & Hàng loạt)** | Hoàn thành | `100%` | `retry()`, `bulkRetry()`, `inspection_queue.php` |
-| 8 | **Quản lý Lô sản xuất, `HOLD` tự động & In biên bản** | Hoàn thành | `100%` | `BatchController.php`, `batch_monitor.php`, `batch_print.php`, `sp_evaluate_batch_hold` |
+| 8 | **Quản lý Lô QMS, Tách/Gộp Lô, 5 Biểu đồ & So sánh 2 Lô** | Hoàn thành | `100%` | `BatchController.php`, `batch_detail.php`, `batch_lineages`, `batch_audit_logs` |
 | 9 | **Dashboard Thống kê & Xuất CSV an toàn** | Hoàn thành | `100%` | `dashboard.php` (4 KPI + 3 biểu đồ Chart.js), `ReportController::exportCsv()` |
 | 10 | **Quản lý Mô hình AI, Nạp trọng số động & Dataset Hub** | Hoàn thành | `100%` | `ModelController.php`, `model_registry.php`, `POST /v1/models/reload`, `dataset_sample` |
 | 11 | **Active Learning Export (JSON & YOLO `.zip`) & Auto-Retrain** | Hoàn thành | `100%` | `exportActiveLearningJson()`, `triggerAutoRetrain()`, `retrainStatus()` |
 | 12 | **Huấn luyện YOLOv8n 15 lớp (`NEU-DET + GC10-DET`) & Docker** | Hoàn thành | `100%` | `best.pt` (`mAP50 = 0.697`), `best_gc10.pt` (`mAP50 = 0.663`), `docker-compose.yml` |
-| 13 | **NCR/CAPA & phê duyệt đóng hồ sơ (QMS pilot)** | Pilot | — | `003_qms_ncr_capa.sql`, `NcrController.php`, `ncr.php` |
+| 13 | **QMS Giai đoạn 1: Khóa Storage SHA-256, Standards Rules, NCR/MRB/Rework & E-Signature 3 cấp** | Hoàn thành | `100%` | `004_qms_phase1_foundation.sql`, `EvidenceStorage`, `StandardEvaluator`, `ApprovalService`, `ncr.php`, `standards.php` |
 
 > **Kết quả kiểm chứng hiện tại:** `22/22` PHP smoke tests (`PASS`) khi chạy trên môi trường có MySQL; PHP lint toàn bộ source và Docker Compose config đã kiểm tra. QMS pilot cần chạy migration 003 trên database đích trước khi dùng route `ncr`.
 

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Config\Database;
 use App\Services\DefectTranslator;
+use App\Services\EvidenceStorage;
 use PDO;
 
 class ProductModel
@@ -13,6 +14,26 @@ class ProductModel
     public function __construct()
     {
         $this->db = Database::getConnection();
+    }
+
+    /**
+     * Gắn Signed URL bảo mật cho original_image & result_image, giữ nguyên mã tham chiếu lưu trữ vật lý
+     */
+    public static function hydrateMediaRow(array $row): array
+    {
+        $rawRef = isset($row['original_image']) ? EvidenceStorage::extractRef((string)$row['original_image']) : '';
+        $annRef = isset($row['result_image']) && $row['result_image'] !== null
+            ? EvidenceStorage::extractRef((string)$row['result_image'])
+            : '';
+        $row['raw_storage_ref'] = $rawRef;
+        $row['annotated_storage_ref'] = $annRef !== '' ? $annRef : null;
+        if ($rawRef !== '') {
+            $row['original_image'] = EvidenceStorage::signedUrl($rawRef);
+        }
+        if ($annRef !== '') {
+            $row['result_image'] = EvidenceStorage::signedUrl($annRef);
+        }
+        return $row;
     }
 
     /**
@@ -52,7 +73,7 @@ class ProductModel
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
 
-        return $stmt->fetchAll();
+        return array_map([self::class, 'hydrateMediaRow'], $stmt->fetchAll());
     }
 
     /**
@@ -94,25 +115,28 @@ class ProductModel
         ");
         $stmt->execute([':id' => $id]);
         $result = $stmt->fetch();
-        return $result ?: null;
+        return $result ? self::hydrateMediaRow($result) : null;
     }
 
     /**
-     * Tạo bản ghi kiểm định mới khi người dùng tải ảnh lên
+     * Tạo bản ghi kiểm định mới khi người dùng tải ảnh lên (hỗ trợ SHA-256 ảnh gốc & Rework Loop)
      */
     public function create(array $data): int
     {
         $stmt = $this->db->prepare("
             INSERT INTO inspections 
-            (product_code, batch_no, original_image, ai_status, final_status, operator_id, operator_note, model_version)
+            (product_code, batch_no, original_image, raw_image_sha256, ai_status, final_status, rework_of_inspection_id, ncr_id, operator_id, operator_note, model_version)
             VALUES 
-            (:product_code, :batch_no, :original_image, 'PENDING', 'PENDING', :operator_id, :operator_note, :model_version)
+            (:product_code, :batch_no, :original_image, :raw_sha256, 'PENDING', 'PENDING', :rework_of, :ncr_id, :operator_id, :operator_note, :model_version)
         ");
 
         $stmt->execute([
             ':product_code'   => $data['product_code'],
-            ':batch_no'       => $data['batch_no'] ?? null,
-            ':original_image' => $data['original_image'],
+            ':batch_no'       => ($data['batch_no'] ?? '') !== '' ? $data['batch_no'] : null,
+            ':original_image' => EvidenceStorage::extractRef((string)$data['original_image']),
+            ':raw_sha256'     => !empty($data['raw_image_sha256']) ? strtolower((string)$data['raw_image_sha256']) : null,
+            ':rework_of'      => !empty($data['rework_of_inspection_id']) ? (int)$data['rework_of_inspection_id'] : null,
+            ':ncr_id'         => !empty($data['ncr_id']) ? (int)$data['ncr_id'] : null,
             ':operator_id'    => $data['operator_id'] ?? null,
             ':operator_note'  => $data['operator_note'] ?? null,
             ':model_version'  => $data['model_version'] ?? 'yolov8n-surface-v1'
@@ -139,12 +163,13 @@ class ProductModel
     /**
      * Cập nhật đường dẫn ảnh gốc và ghi chú nếu gửi lại trên đơn chưa chấm
      */
-    public function updatePendingSubmission(int $id, ?string $batchNo, string $originalImage, int $operatorId, ?string $note): bool
+    public function updatePendingSubmission(int $id, ?string $batchNo, string $originalImage, int $operatorId, ?string $note, ?string $rawSha256 = null): bool
     {
         $stmt = $this->db->prepare("
             UPDATE inspections
             SET batch_no = :batch_no,
                 original_image = :original_image,
+                raw_image_sha256 = COALESCE(:raw_sha256, raw_image_sha256),
                 operator_id = :operator_id,
                 operator_note = :operator_note,
                 updated_at = NOW()
@@ -152,11 +177,41 @@ class ProductModel
         ");
         return $stmt->execute([
             ':id'             => $id,
-            ':batch_no'       => $batchNo,
-            ':original_image' => $originalImage,
+            ':batch_no'       => ($batchNo ?? '') !== '' ? $batchNo : null,
+            ':original_image' => EvidenceStorage::extractRef($originalImage),
+            ':raw_sha256'     => $rawSha256 !== null && $rawSha256 !== '' ? strtolower($rawSha256) : null,
             ':operator_id'    => $operatorId,
             ':operator_note'  => $note,
         ]);
+    }
+
+    public function updateQmsEvaluation(
+        int $id,
+        string $businessVerdict,
+        ?int $standardId,
+        ?string $violationSummary,
+        bool $aiBypassed = false
+    ): void {
+        try {
+            $stmt = $this->db->prepare("
+                UPDATE inspections
+                SET business_verdict = :verdict,
+                    applied_standard_id = :std_id,
+                    rule_violation_summary = :summary,
+                    ai_bypassed = :bypassed,
+                    updated_at = NOW()
+                WHERE id = :id
+            ");
+            $stmt->execute([
+                ':verdict'  => $businessVerdict,
+                ':std_id'   => $standardId,
+                ':summary'  => $violationSummary !== null ? mb_substr($violationSummary, 0, 500) : null,
+                ':bypassed' => $aiBypassed ? 1 : 0,
+                ':id'       => $id,
+            ]);
+        } catch (\Throwable $e) {
+            // Tương thích ngược khi chạy trên schema tối giản
+        }
     }
 
     /**
@@ -457,14 +512,13 @@ class ProductModel
         $publicRoot = realpath(__DIR__ . '/../../public') ?: (__DIR__ . '/../../public');
         $dimCache = [];
 
-        $resolveDims = static function (string $relPath) use ($publicRoot, &$dimCache): array {
+        $resolveDims = static function (string $relPath) use (&$dimCache): array {
             if (isset($dimCache[$relPath])) {
                 return $dimCache[$relPath];
             }
             $dims = [640, 640];
-            $clean = ltrim(str_replace('\\', '/', $relPath), '/');
-            $full = $publicRoot . DIRECTORY_SEPARATOR . $clean;
-            if ($clean !== '' && is_file($full)) {
+            $full = EvidenceStorage::resolvePhysicalPath($relPath);
+            if ($full !== null && is_file($full)) {
                 $info = @getimagesize($full);
                 if (is_array($info) && !empty($info[0]) && !empty($info[1])) {
                     $dims = [(int)$info[0], (int)$info[1]];

@@ -1,34 +1,289 @@
 <?php
-$pageTitle = 'NCR & CAPA';
+$pageTitle = 'NCR, MRB & CAPA (Phê duyệt 3 cấp)';
 ob_start();
 $ncrs = $ncrs ?? [];
 $users = $users ?? [];
-$statuses = ['OPEN', 'UNDER_REVIEW', 'CONTAINED', 'ROOT_CAUSE_ANALYSIS', 'CORRECTIVE_ACTION', 'VERIFICATION', 'CLOSED'];
+$statuses = \App\Models\NcrModel::STATUSES;
+$dispositions = \App\Models\NcrModel::DISPOSITIONS;
 $linkedInspectionId = (int)($_GET['inspection_id'] ?? 0);
+$prefillInspection = $prefillInspection ?? null;
+$userRole = (string)($_SESSION['user']['role'] ?? 'qc_operator');
+$isLeadUp = in_array($userRole, ['qc_lead', 'qa_manager', 'admin'], true);
+$isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
 ?>
 <div class="page-header">
-    <div><div class="page-eyebrow"><i class="bi bi-clipboard2-pulse"></i><span>QMS / Non-Conformance</span></div><h1 class="page-title">NCR &amp; CAPA</h1><p class="page-subtitle">Quản lý không phù hợp, cách ly và hành động khắc phục/phòng ngừa.</p></div>
+    <div>
+        <div class="page-eyebrow"><i class="bi bi-clipboard2-pulse"></i><span>QMS / Non-Conformance, MRB, Rework Loop &amp; E-Signature</span></div>
+        <h1 class="page-title">Quản Lý NCR, MRB &amp; CAPA</h1>
+        <p class="page-subtitle">Phân vai 3 cấp: <strong>QC Operator</strong> (báo cáo/rework) &rarr; <strong>QC Lead</strong> (cách ly/CAPA) &rarr; <strong>QA Manager</strong> (MRB Scrap/Use-As-Is &amp; Ký số E-Signature đóng NCR)</p>
+    </div>
 </div>
-<?php if (!empty($message)): ?><div class="alert alert-success"><?= htmlspecialchars((string)$message, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
-<?php if (!empty($error)): ?><div class="alert alert-danger"><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
+
+<?php if (!empty($message)): ?><div class="alert alert-success alert-dismissible fade show"><?= htmlspecialchars((string)$message, ENT_QUOTES, 'UTF-8') ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
+<?php if (!empty($error)): ?><div class="alert alert-danger alert-dismissible fade show"><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
+
 <div class="row g-4">
     <div class="col-lg-4">
-        <div class="qc-card"><div class="qc-card-header"><h2 class="qc-card-title"><i class="bi bi-plus-circle text-primary"></i> Mở NCR mới</h2></div><div class="qc-card-body">
-            <form method="POST" action="index.php?page=ncr">
-                <?= \App\Services\SecurityHelper::csrfField() ?><input type="hidden" name="create_ncr" value="1">
-                <?php if ($linkedInspectionId > 0): ?><input type="hidden" name="inspection_id" value="<?= $linkedInspectionId ?>"><div class="alert alert-info py-2 small">NCR sẽ liên kết với hồ sơ kiểm định #<?= $linkedInspectionId ?>.</div><?php endif; ?>
-                <input class="form-control mb-2" name="title" placeholder="Tiêu đề không phù hợp" required>
-                <div class="row g-2 mb-2"><div class="col-6"><select class="form-select" name="severity"><option>LOW</option><option selected>MEDIUM</option><option>HIGH</option><option>CRITICAL</option></select></div><div class="col-6"><select class="form-select" name="disposition"><option value="PENDING">Chờ MRB</option><option value="REWORK">Rework</option><option value="SCRAP">Scrap</option><option value="USE_AS_IS">Use-As-Is</option><option value="RETURN_TO_VENDOR">RTV</option><option value="REINSPECT">Kiểm tra lại</option></select></div></div>
-                <input class="form-control mb-2" name="batch_no" placeholder="Mã lô"><input class="form-control mb-2" name="product_code" placeholder="Mã sản phẩm"><input class="form-control mb-2" name="defect_code" placeholder="Mã lỗi (tuỳ chọn)">
-                <textarea class="form-control mb-2" name="description" rows="4" placeholder="Mô tả bằng chứng, tiêu chuẩn bị vi phạm..." required></textarea>
-                <div class="row g-2 mb-3"><div class="col-7"><select class="form-select" name="owner_id"><option value="0">-- Người phụ trách --</option><?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"><?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select></div><div class="col-5"><input type="date" class="form-control" name="due_date"></div></div>
-                <button class="btn btn-primary w-100 fw-semibold">Mở hồ sơ NCR</button>
-            </form>
-        </div></div>
+        <div class="qc-card">
+            <div class="qc-card-header"><h2 class="qc-card-title"><i class="bi bi-plus-circle text-primary"></i> Mở hồ sơ NCR mới</h2></div>
+            <div class="qc-card-body">
+                <form method="POST" action="index.php?page=ncr">
+                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <input type="hidden" name="create_ncr" value="1">
+                    <?php if ($linkedInspectionId > 0): ?>
+                        <input type="hidden" name="inspection_id" value="<?= $linkedInspectionId ?>">
+                        <div class="alert alert-info py-2 small">Liên kết trực tiếp với hồ sơ kiểm định <code>#<?= $linkedInspectionId ?></code>.</div>
+                    <?php endif; ?>
+                    <input class="form-control form-control-sm mb-2" name="title" placeholder="Tiêu đề không phù hợp *" required>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <select class="form-select form-select-sm" name="severity">
+                                <option value="LOW">LOW</option>
+                                <option value="MEDIUM" selected>MEDIUM</option>
+                                <option value="HIGH">HIGH</option>
+                                <option value="CRITICAL">CRITICAL</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <select class="form-select form-select-sm" name="disposition">
+                                <option value="PENDING">Chờ MRB</option>
+                                <option value="QUARANTINE">Cách ly (Quarantine)</option>
+                                <option value="REWORK">Rework (Sửa &amp; Quét lại)</option>
+                                <option value="REINSPECT">Kiểm tra lại</option>
+                                <option value="SCRAP">Scrap (Hủy)</option>
+                                <option value="USE_AS_IS">Use-As-Is (Nhượng bộ)</option>
+                                <option value="RETURN_TO_VENDOR">RTV (Trả NCC)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6"><input class="form-control form-control-sm font-mono" name="batch_no" value="<?= htmlspecialchars((string)($prefillInspection['batch_no'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Mã lô"></div>
+                        <div class="col-6"><input class="form-control form-control-sm font-mono" name="product_code" value="<?= htmlspecialchars((string)($prefillInspection['product_code'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Mã SP"></div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6"><input class="form-control form-control-sm font-mono" name="production_line" placeholder="Dây chuyền (LINE-01)"></div>
+                        <div class="col-6"><input class="form-control form-control-sm" name="quarantine_location" placeholder="Khu cách ly (KHO-HOLD-A)"></div>
+                    </div>
+                    <input class="form-control form-control-sm font-mono mb-2" name="defect_code" placeholder="Mã lỗi vi phạm (VD: crazing, scratches)">
+                    <textarea class="form-control form-control-sm mb-2" name="description" rows="3" placeholder="Mô tả bằng chứng, tiêu chuẩn bị vi phạm..." required></textarea>
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <select class="form-select form-select-sm" name="owner_id">
+                                <option value="0">-- Người phụ trách --</option>
+                                <?php foreach ($users as $u): ?>
+                                    <option value="<?= (int)$u['id'] ?>"><?= htmlspecialchars((string)$u['full_name'] . ' (' . $u['role'] . ')', ENT_QUOTES, 'UTF-8') ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-5"><input type="date" class="form-control form-control-sm" name="due_date"></div>
+                    </div>
+                    <button class="btn btn-primary btn-sm w-100 fw-semibold">Mở hồ sơ NCR</button>
+                </form>
+            </div>
+        </div>
     </div>
-    <div class="col-lg-8"><div class="qc-card overflow-hidden"><div class="table-responsive"><table class="table table-modern mb-0"><thead><tr><th>NCR</th><th>Đối tượng</th><th>Mức độ</th><th>Trạng thái</th><th>Hạn</th><th class="text-end">Chuyển trạng thái</th></tr></thead><tbody>
-    <?php if (!$ncrs): ?><tr><td colspan="6" class="text-center text-muted py-4">Chưa có hồ sơ NCR.</td></tr><?php endif; ?>
-    <?php foreach ($ncrs as $n): ?><tr><td><strong class="font-mono"><?= htmlspecialchars((string)$n['ncr_no'], ENT_QUOTES, 'UTF-8') ?></strong><div class="small text-muted"><?= htmlspecialchars((string)$n['title'], ENT_QUOTES, 'UTF-8') ?></div></td><td class="small font-mono"><?= htmlspecialchars((string)($n['batch_no'] ?: $n['product_code'] ?: '—'), ENT_QUOTES, 'UTF-8') ?></td><td><span class="status-pill <?= in_array($n['severity'], ['HIGH','CRITICAL'], true) ? 'status-defect' : 'status-pending' ?>"><?= htmlspecialchars((string)$n['severity'], ENT_QUOTES, 'UTF-8') ?></span></td><td class="small font-mono"><?= htmlspecialchars((string)$n['status'], ENT_QUOTES, 'UTF-8') ?><?php if (!empty($n['actions'])): ?><div class="text-muted mt-1"><?= count($n['actions']) ?> CAPA action(s)</div><?php endif; ?></td><td class="small font-mono"><?= htmlspecialchars((string)($n['due_date'] ?: '—'), ENT_QUOTES, 'UTF-8') ?></td><td class="text-end"><form method="POST" action="index.php?page=ncr" class="d-inline-flex gap-1 mb-2"><?= \App\Services\SecurityHelper::csrfField() ?><input type="hidden" name="update_ncr_status" value="1"><input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>"><select class="form-select form-select-sm" name="status"><?php foreach ($statuses as $s): ?><option value="<?= $s ?>" <?= $s === $n['status'] ? 'selected' : '' ?>><?= $s ?></option><?php endforeach; ?></select><button class="btn btn-outline-primary btn-sm">Lưu</button></form><details class="text-start"><summary class="small text-primary" style="cursor:pointer">Thêm CAPA / phê duyệt đóng</summary><form method="POST" action="index.php?page=ncr" class="mt-2"><?= \App\Services\SecurityHelper::csrfField() ?><input type="hidden" name="update_ncr_status" value="1"><input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>"><input type="hidden" name="status" value="CLOSED"><input class="form-control form-control-sm mb-1" name="meaning_of_signature" value="Tôi phê duyệt đóng hồ sơ NCR này sau khi đã xác nhận bằng chứng xử lý." required><textarea class="form-control form-control-sm mb-1" name="approval_comment" rows="2" placeholder="Nhận xét phê duyệt đóng NCR" required></textarea><button class="btn btn-outline-danger btn-sm mb-2">Phê duyệt đóng NCR</button></form><form method="POST" action="index.php?page=ncr" class="mt-1"><?= \App\Services\SecurityHelper::csrfField() ?><input type="hidden" name="add_ncr_action" value="1"><input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>"><select class="form-select form-select-sm mb-1" name="action_type"><option>CONTAINMENT</option><option selected>CORRECTIVE</option><option>PREVENTIVE</option><option>VERIFICATION</option></select><textarea class="form-control form-control-sm mb-1" name="action_description" rows="2" placeholder="Hành động cần thực hiện" required></textarea><div class="d-flex gap-1"><select class="form-select form-select-sm" name="owner_id"><option value="0">-- Owner --</option><?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"><?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?></select><input type="date" class="form-control form-control-sm" name="due_date"><button class="btn btn-primary btn-sm">Lưu</button></div></form></details></td></tr><?php endforeach; ?>
-    </tbody></table></div></div></div>
+
+    <div class="col-lg-8">
+        <?php if (empty($ncrs)): ?>
+            <div class="qc-card p-4 text-center text-muted">Chưa có hồ sơ NCR nào.</div>
+        <?php endif; ?>
+
+        <?php foreach ($ncrs as $n): ?>
+            <?php
+                $nst = (string)$n['status'];
+                $ndisp = (string)$n['disposition'];
+            ?>
+            <div class="qc-card mb-3">
+                <div class="qc-card-header flex-wrap gap-2">
+                    <div>
+                        <span class="font-mono fw-bold"><?= htmlspecialchars((string)$n['ncr_no'], ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="status-pill <?= in_array($n['severity'], ['HIGH','CRITICAL'], true) ? 'status-defect' : 'status-pending' ?> font-mono ms-1"><?= htmlspecialchars((string)$n['severity'], ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="status-pill <?= $nst === 'CLOSED' ? 'status-ok' : 'status-accent' ?> font-mono ms-1"><?= htmlspecialchars($nst, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border font-mono ms-1">MRB: <?= htmlspecialchars($ndisp, ENT_QUOTES, 'UTF-8') ?></span>
+                        <a href="index.php?page=ncr_8d_print&id=<?= (int)$n['id'] ?>" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-2 ms-2" title="Xuất báo cáo 8D chuẩn B2B">
+                            <i class="bi bi-file-earmark-medical"></i> Xuất 8D Report
+                        </a>
+                        <div class="fw-semibold mt-1"><?= htmlspecialchars((string)$n['title'], ENT_QUOTES, 'UTF-8') ?></div>
+                    </div>
+                    <div class="small font-mono text-muted text-end">
+                        Lô: <strong><?= htmlspecialchars((string)($n['batch_no'] ?: '—'), ENT_QUOTES, 'UTF-8') ?></strong>
+                        · SP: <strong><?= htmlspecialchars((string)($n['product_code'] ?: '—'), ENT_QUOTES, 'UTF-8') ?></strong>
+                        <?php if (!empty($n['quarantine_location'])): ?>
+                            <div>Cách ly: <code><?= htmlspecialchars((string)$n['quarantine_location'], ENT_QUOTES, 'UTF-8') ?></code></div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
+                <div class="qc-card-body small">
+                    <p class="text-muted mb-2"><?= nl2br(htmlspecialchars((string)$n['description'], ENT_QUOTES, 'UTF-8')) ?></p>
+
+                    <!-- Rework Loop Status Banner -->
+                    <?php if ($ndisp === 'REWORK'): ?>
+                        <div class="p-2 rounded-2 border mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2" style="background: var(--qc-surface-subtle);">
+                            <div>
+                                <i class="bi bi-arrow-repeat text-warning me-1"></i><strong>Vòng lặp Rework bắt buộc:</strong>
+                                <?php if (!empty($n['rework_inspection_id']) && ($n['rework_final_status'] ?? '') === 'OK'): ?>
+                                    <span class="status-pill status-ok font-mono ms-1">PASS_AFTER_REWORK (#<?= (int)$n['rework_inspection_id'] ?>)</span>
+                                <?php elseif (!empty($n['rework_inspection_id'])): ?>
+                                    <span class="status-pill status-defect font-mono ms-1">Rework #<?= (int)$n['rework_inspection_id'] ?> chưa đạt (<?= htmlspecialchars((string)$n['rework_final_status'], ENT_QUOTES, 'UTF-8') ?>)</span>
+                                <?php else: ?>
+                                    <span class="text-danger">Chưa có hồ sơ kiểm định lại đạt chuẩn sau Rework.</span>
+                                <?php endif; ?>
+                            </div>
+                            <?php if ($nst !== 'CLOSED' && !empty($n['inspection_id'])): ?>
+                                <a href="index.php?page=inspection_create&rework_of=<?= (int)$n['inspection_id'] ?>&ncr_id=<?= (int)$n['id'] ?>" class="btn btn-warning btn-sm py-0">
+                                    <i class="bi bi-camera"></i> Quét kiểm tra lại sau Rework
+                                </a>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <!-- CAPA Actions List -->
+                    <?php if (!empty($n['actions'])): ?>
+                        <div class="mb-2">
+                            <div class="fw-semibold mb-1">Danh sách hành động CAPA (<?= count($n['actions']) ?>):</div>
+                            <?php foreach ($n['actions'] as $act): ?>
+                                <div class="d-flex justify-content-between align-items-center border-bottom py-1 gap-2">
+                                    <div>
+                                        <span class="badge bg-secondary-subtle text-body border font-mono"><?= htmlspecialchars((string)$act['action_type'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        <span><?= htmlspecialchars((string)$act['description'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        <span class="text-muted font-mono">(<?= htmlspecialchars((string)$act['status'], ENT_QUOTES, 'UTF-8') ?>)</span>
+                                    </div>
+                                    <?php if ($isLeadUp && $nst !== 'CLOSED' && $act['status'] !== 'COMPLETED'): ?>
+                                        <form method="POST" action="index.php?page=ncr" class="m-0">
+                                            <?= \App\Services\SecurityHelper::csrfField() ?>
+                                            <input type="hidden" name="update_capa_action" value="1">
+                                            <input type="hidden" name="action_id" value="<?= (int)$act['id'] ?>">
+                                            <input type="hidden" name="action_status" value="COMPLETED">
+                                            <button class="btn btn-outline-success btn-sm py-0 px-2" title="Đánh dấu hoàn tất CAPA">&check; Hoàn tất</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <!-- Workflow & MRB Controls -->
+                    <?php if ($nst !== 'CLOSED'): ?>
+                        <div class="d-flex flex-wrap gap-2 align-items-center mt-2 pt-2 border-top">
+                            <?php if ($isLeadUp): ?>
+                                <form method="POST" action="index.php?page=ncr" class="d-inline-flex gap-1">
+                                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                                    <input type="hidden" name="update_ncr_status" value="1">
+                                    <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
+                                    <select class="form-select form-select-sm font-mono" name="status">
+                                        <?php foreach ($statuses as $s): ?>
+                                            <?php if ($s !== 'CLOSED'): ?>
+                                                <option value="<?= $s ?>" <?= $s === $nst ? 'selected' : '' ?>><?= $s ?></option>
+                                            <?php endif; ?>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <button class="btn btn-outline-primary btn-sm">Chuyển bước</button>
+                                </form>
+                            <?php endif; ?>
+
+                            <details>
+                                <summary class="text-primary fw-semibold" style="cursor:pointer">+ Thêm CAPA / Hội đồng MRB / Đóng NCR (E-Signature)</summary>
+                                <div class="row g-3 mt-1 p-2 border rounded-2">
+                                    <!-- Add CAPA -->
+                                    <div class="col-md-6">
+                                        <div class="fw-semibold mb-1">1. Ghi nhận hành động CAPA</div>
+                                        <form method="POST" action="index.php?page=ncr">
+                                            <?= \App\Services\SecurityHelper::csrfField() ?>
+                                            <input type="hidden" name="add_ncr_action" value="1">
+                                            <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
+                                            <select class="form-select form-select-sm mb-1" name="action_type">
+                                                <option value="CONTAINMENT">CONTAINMENT (Ngăn chặn tức thời)</option>
+                                                <option value="CORRECTIVE" selected>CORRECTIVE (Khắc phục nguyên nhân gốc)</option>
+                                                <option value="PREVENTIVE">PREVENTIVE (Phòng ngừa tái diễn)</option>
+                                                <option value="VERIFICATION">VERIFICATION (Thẩm tra hiệu quả)</option>
+                                            </select>
+                                            <textarea class="form-control form-control-sm mb-1" name="action_description" rows="2" placeholder="Nội dung hành động CAPA..." required></textarea>
+                                            <div class="d-flex gap-1">
+                                                <select class="form-select form-select-sm" name="owner_id">
+                                                    <option value="0">-- Owner --</option>
+                                                    <?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"><?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?>
+                                                </select>
+                                                <input type="date" class="form-control form-control-sm" name="due_date">
+                                                <button class="btn btn-primary btn-sm">Lưu</button>
+                                            </div>
+                                        </form>
+                                    </div>
+
+                                    <!-- MRB & RCA -->
+                                    <?php if ($isLeadUp): ?>
+                                        <div class="col-md-6">
+                                            <div class="fw-semibold mb-1">2. Hội đồng MRB &amp; Phân tích nguyên nhân gốc (RCA)</div>
+                                            <form method="POST" action="index.php?page=ncr">
+                                                <?= \App\Services\SecurityHelper::csrfField() ?>
+                                                <input type="hidden" name="update_mrb_rca" value="1">
+                                                <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
+                                                <div class="row g-1 mb-1">
+                                                    <div class="col-6">
+                                                        <select class="form-select form-select-sm font-mono" name="disposition">
+                                                            <?php foreach ($dispositions as $dp): ?>
+                                                                <option value="<?= $dp ?>" <?= $dp === $ndisp ? 'selected' : '' ?>><?= $dp ?></option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-6">
+                                                        <input class="form-control form-control-sm" name="quarantine_location" value="<?= htmlspecialchars((string)($n['quarantine_location'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Vị trí cách ly">
+                                                    </div>
+                                                </div>
+                                                <input class="form-control form-control-sm mb-1" name="root_cause" value="<?= htmlspecialchars((string)($n['root_cause'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Nguyên nhân gốc (5-Whys / Ishikawa)...">
+                                                <div class="input-group input-group-sm">
+                                                    <input type="password" class="form-control" name="esign_password" placeholder="Mật khẩu QA Manager (nếu Scrap/Use-As-Is)">
+                                                    <button class="btn btn-outline-warning fw-semibold">Lưu MRB</button>
+                                                </div>
+                                            </form>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <!-- QA Manager Closure with E-Signature -->
+                                    <?php if ($isQaUp): ?>
+                                        <div class="col-12 border-top pt-2">
+                                            <div class="fw-semibold text-success mb-1"><i class="bi bi-pen-fill"></i> 3. Phê duyệt Đóng NCR bằng E-Signature (Cấp QA Manager)</div>
+                                            <form method="POST" action="index.php?page=ncr" class="row g-2">
+                                                <?= \App\Services\SecurityHelper::csrfField() ?>
+                                                <input type="hidden" name="update_ncr_status" value="1">
+                                                <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
+                                                <input type="hidden" name="status" value="CLOSED">
+                                                <div class="col-md-5">
+                                                    <input class="form-control form-control-sm" name="meaning_of_signature" value="Tôi (QA Manager) xác nhận toàn bộ CAPA/Rework đã hoàn tất và phê duyệt đóng NCR." required>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <input class="form-control form-control-sm" name="approval_comment" placeholder="Nhận xét thẩm tra đóng hồ sơ..." required>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="input-group input-group-sm">
+                                                        <input type="password" class="form-control" name="esign_password" placeholder="Mật khẩu ký số" required>
+                                                        <button class="btn btn-success fw-semibold">Ký Đóng</button>
+                                                    </div>
+                                                </div>
+                                            </form>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+                            </details>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if (!empty($n['approvals'])): ?>
+                        <div class="mt-2 pt-2 border-top text-muted">
+                            <?php foreach ($n['approvals'] as $ap): ?>
+                                <div class="font-mono" style="font-size: 0.73rem;">
+                                    <i class="bi bi-patch-check-fill text-success"></i>
+                                    <?= htmlspecialchars((string)$ap['approval_type'], ENT_QUOTES, 'UTF-8') ?> bởi <strong><?= htmlspecialchars((string)($ap['approver_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
+                                    (<?= htmlspecialchars((string)$ap['approval_level'], ENT_QUOTES, 'UTF-8') ?>) · Hash: <?= htmlspecialchars(substr((string)$ap['signature_hash'], 0, 16), ENT_QUOTES, 'UTF-8') ?>...
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
 </div>
-<?php $content = ob_get_clean(); require __DIR__ . '/../layouts/main.php';
+<?php
+$content = ob_get_clean();
+require __DIR__ . '/../layouts/main.php';

@@ -154,7 +154,7 @@ class ModelRegistryModel
             $stmt->bindValue(':thresh2', $threshold);
             $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
             $stmt->execute();
-            return $stmt->fetchAll();
+            return array_map([\App\Models\ProductModel::class, 'hydrateMediaRow'], $stmt->fetchAll());
         } catch (\Throwable $e) {
             try {
                 $fallback = $this->db->prepare("
@@ -173,7 +173,7 @@ class ModelRegistryModel
                 $fallback->bindValue(':thresh', $threshold);
                 $fallback->bindValue(':limit', $limit, PDO::PARAM_INT);
                 $fallback->execute();
-                return $fallback->fetchAll();
+                return array_map([\App\Models\ProductModel::class, 'hydrateMediaRow'], $fallback->fetchAll());
             } catch (\Throwable $e2) {
                 return [];
             }

@@ -79,6 +79,7 @@ $users = $users ?? [];
                     <select id="create_role" name="role" class="form-select form-select-sm">
                         <option value="qc_operator">QC Operator (Nhân viên)</option>
                         <option value="qc_lead">QC Lead (Trưởng nhóm)</option>
+                        <option value="qa_manager">QA Manager (Quản lý Chất lượng)</option>
                         <option value="admin">Admin (Quản trị)</option>
                     </select>
                 </div>
@@ -113,7 +114,7 @@ $users = $users ?? [];
                             <td class="fw-semibold font-mono"><code><?= htmlspecialchars((string)$u['username'], ENT_QUOTES, 'UTF-8') ?></code></td>
                             <td class="fw-medium"><?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES, 'UTF-8') ?></td>
                             <td>
-                                <span class="status-pill font-mono <?= $role === 'admin' ? 'status-defect' : ($role === 'qc_lead' ? 'status-accent' : 'status-neutral') ?>">
+                                <span class="status-pill font-mono <?= $role === 'admin' ? 'status-defect' : ($role === 'qa_manager' ? 'status-ok' : ($role === 'qc_lead' ? 'status-accent' : 'status-neutral')) ?>">
                                     <?= htmlspecialchars($role, ENT_QUOTES, 'UTF-8') ?>
                                 </span>
                             </td>

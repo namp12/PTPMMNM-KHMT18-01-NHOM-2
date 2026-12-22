@@ -316,26 +316,24 @@ class ModelController
             exit;
         }
 
-        $publicRoot = __DIR__ . '/../../public/';
-        $uploadsDir = $publicRoot . 'storage/uploads/';
-        $resultsDir = $publicRoot . 'storage/results/';
-        if (!is_dir($uploadsDir)) mkdir($uploadsDir, 0755, true);
-        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
-
-        $uniqueName = 'ds_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-        $targetUpload = $uploadsDir . $uniqueName;
-        copy($abs, $targetUpload);
+        $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw($abs, $ext, 'ds');
+        if ($storedRaw === null) {
+            header('Location: index.php?page=models');
+            exit;
+        }
+        $targetUpload = $storedRaw['abs_path'];
 
         $productCode = 'DS-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', pathinfo($abs, PATHINFO_FILENAME)), 0, 12)) . '-' . date('His');
         $productModel = new \App\Models\ProductModel();
         $historyModel = new \App\Models\HistoryModel();
 
         $inspId = $productModel->create([
-            'product_code'   => $productCode,
-            'batch_no'       => null,
-            'original_image' => 'storage/uploads/' . $uniqueName,
-            'operator_id'    => (int)$user['id'],
-            'operator_note'  => 'Quét thử từ Dataset Hub: ' . basename($abs),
+            'product_code'     => $productCode,
+            'batch_no'         => null,
+            'original_image'   => $storedRaw['ref'],
+            'raw_image_sha256' => $storedRaw['sha256'],
+            'operator_id'      => (int)$user['id'],
+            'operator_note'    => 'Quét thử từ Dataset Hub: ' . basename($abs),
         ]);
         $historyModel->log($inspId, 'UPLOAD_IMAGE', null, 'PENDING', (int)$user['id'], 'Quét thử ảnh mẫu từ Dataset Hub');
 
@@ -346,9 +344,8 @@ class ModelController
             if (!empty($d['annotated_image_base64'])) {
                 $decodedImg = SecurityHelper::decodeValidatedImageBase64((string)$d['annotated_image_base64']);
                 if ($decodedImg !== null) {
-                    $resName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.jpg';
-                    file_put_contents($resultsDir . $resName, $decodedImg);
-                    $relRes = 'storage/results/' . $resName;
+                    $annStored = \App\Services\EvidenceStorage::storeAnnotatedBytes($decodedImg, 'jpg');
+                    $relRes = $annStored ? $annStored['ref'] : null;
                 }
             }
             $aiStatus = $d['status'] ?? 'OK';
@@ -475,10 +472,7 @@ class ModelController
         $zip->addFromString('data.yaml', $yaml);
 
         foreach ($grouped as $id => $item) {
-            if (!$publicRoot) {
-                continue;
-            }
-            $absImg = SecurityHelper::resolvePathWithin($publicRoot, $item['image_path']);
+            $absImg = \App\Services\EvidenceStorage::resolvePhysicalPath($item['image_path']);
             if ($absImg === null) {
                 continue;
             }
@@ -532,24 +526,24 @@ class ModelController
         }
 
         $message = null;
-        $publicRoot = __DIR__ . '/../../public/';
-        $uploadsDir = $publicRoot . 'storage/uploads/';
-        $resultsDir = $publicRoot . 'storage/results/';
+        $dirs = \App\Services\EvidenceStorage::getStorageDirectories();
+        $rawDirs = [$dirs['raw_dir'], $dirs['legacy_uploads_dir']];
+        $annDirs = [$dirs['annotated_dir'], $dirs['legacy_results_dir']];
         $modelsDir = __DIR__ . '/../../../service-python/models/';
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cleanup_orphans'])) {
             if (SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
                 $pdo = \App\Config\Database::getConnection();
                 $used = [];
-                foreach ($pdo->query('SELECT original_image, result_image FROM product_inspections')->fetchAll() as $row) {
+                foreach ($pdo->query('SELECT original_image, result_image FROM inspections')->fetchAll() as $row) {
                     if (!empty($row['original_image'])) $used[basename((string)$row['original_image'])] = true;
                     if (!empty($row['result_image'])) $used[basename((string)$row['result_image'])] = true;
                 }
                 $deleted = 0;
-                foreach ([$uploadsDir, $resultsDir] as $dir) {
+                foreach (array_merge($rawDirs, $annDirs) as $dir) {
                     if (!is_dir($dir)) continue;
                     foreach (scandir($dir) ?: [] as $f) {
-                        if ($f === '.' || $f === '..' || $f === '.gitkeep' || str_starts_with($f, 'sample_')) continue;
+                        if ($f === '.' || $f === '..' || $f === '.gitkeep' || $f === '.htaccess' || str_starts_with($f, 'sample_')) continue;
                         if (!isset($used[$f]) && is_file($dir . $f)) {
                             @unlink($dir . $f);
                             $deleted++;
@@ -561,23 +555,26 @@ class ModelController
             }
         }
 
-        $measure = static function (string $dir, ?string $extFilter = null): array {
-            if (!is_dir($dir)) return [0, 0.0];
-            $count = 0; $bytes = 0;
-            foreach (scandir($dir) ?: [] as $f) {
-                if ($f === '.' || $f === '..' || $f === '.gitkeep') continue;
-                $p = $dir . $f;
-                if (!is_file($p)) continue;
-                if ($extFilter !== null && strtolower(pathinfo($p, PATHINFO_EXTENSION)) !== $extFilter) continue;
-                $count++;
-                $bytes += (int)filesize($p);
+        $measureMulti = static function (array $dirList, ?string $extFilter = null): array {
+            $count = 0;
+            $bytes = 0;
+            foreach ($dirList as $dir) {
+                if (!is_dir($dir)) continue;
+                foreach (scandir($dir) ?: [] as $f) {
+                    if ($f === '.' || $f === '..' || $f === '.gitkeep' || $f === '.htaccess') continue;
+                    $p = $dir . $f;
+                    if (!is_file($p)) continue;
+                    if ($extFilter !== null && strtolower(pathinfo($p, PATHINFO_EXTENSION)) !== $extFilter) continue;
+                    $count++;
+                    $bytes += (int)filesize($p);
+                }
             }
             return [$count, round($bytes / (1024 * 1024), 2)];
         };
 
-        [$uCnt, $uMb] = $measure($uploadsDir);
-        [$rCnt, $rMb] = $measure($resultsDir);
-        [$mCnt, $mMb] = $measure($modelsDir, 'pt');
+        [$uCnt, $uMb] = $measureMulti($rawDirs);
+        [$rCnt, $rMb] = $measureMulti($annDirs);
+        [$mCnt, $mMb] = $measureMulti([$modelsDir], 'pt');
 
         $storageStats = [
             'uploads_count' => $uCnt, 'uploads_mb' => $uMb,
@@ -651,11 +648,10 @@ class ModelController
         $zip->addFromString('data.yaml', implode("\n", $yamlLines) . "\n");
 
         $added = 0;
-        $uploadsRoot = __DIR__ . '/../../public/storage';
         $classCounters = [];
         foreach ($samples as $row) {
-            $relImg = preg_replace('#^storage/#', '', ltrim((string)($row['image_path'] ?? ''), '/')) ?? '';
-            $absImg = SecurityHelper::resolvePathWithin($uploadsRoot, $relImg);
+            $imgRef = (string)($row['original_image'] ?? $row['image_path'] ?? '');
+            $absImg = \App\Services\EvidenceStorage::resolvePhysicalPath($imgRef);
             if ($absImg === null) {
                 continue;
             }
@@ -777,11 +773,10 @@ class ModelController
         }
 
         $zip->addFromString('data.yaml', "path: .\ntrain: images/train\nval: images/val\nnames:\n  0: crazing\n  1: inclusion\n  2: patches\n  3: pitted_surface\n  4: rolled_in_scale\n  5: scratches\n  6: crease\n  7: crescent_gap\n  8: inclusion_gc10\n  9: oil_spot\n  10: punching\n  11: rolled_pit\n  12: silk_spot\n  13: waist_folding\n  14: water_spot\n");
-        $uploadsRoot = __DIR__ . '/../../public/storage';
         $added = 0;
         foreach ($samples as $idx => $row) {
-            $relImg = preg_replace('#^storage/#', '', ltrim((string)($row['image_path'] ?? ''), '/')) ?? '';
-            $absImg = SecurityHelper::resolvePathWithin($uploadsRoot, $relImg);
+            $imgRef = (string)($row['original_image'] ?? $row['image_path'] ?? '');
+            $absImg = \App\Services\EvidenceStorage::resolvePhysicalPath($imgRef);
             if ($absImg === null) {
                 continue;
             }

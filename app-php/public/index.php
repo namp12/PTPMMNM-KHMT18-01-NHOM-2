@@ -33,9 +33,11 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 use App\Controllers\AuthController;
 use App\Controllers\BatchController;
 use App\Controllers\InspectionController;
+use App\Controllers\MediaController;
 use App\Controllers\ModelController;
 use App\Controllers\NcrController;
 use App\Controllers\ReportController;
+use App\Controllers\StandardController;
 use App\Controllers\UserController;
 use App\Services\SecurityHelper;
 
@@ -106,6 +108,11 @@ try {
             $controller->batchCreate();
             break;
 
+        case 'api_batch_scan_item':
+            $controller = new InspectionController();
+            $controller->apiBatchScanItem();
+            break;
+
         case 'inspection_camera':
             $controller = new InspectionController();
             $controller->camera();
@@ -131,8 +138,23 @@ try {
             $controller->retrainStatus();
             break;
 
+        case 'media':
+            $controller = new MediaController();
+            $controller->serve();
+            break;
+
         case 'batches':
             $controller = new BatchController();
+            $controller->index();
+            break;
+
+        case 'batch_detail':
+            $controller = new BatchController();
+            $controller->detail();
+            break;
+
+        case 'standards':
+            $controller = new StandardController();
             $controller->index();
             break;
 

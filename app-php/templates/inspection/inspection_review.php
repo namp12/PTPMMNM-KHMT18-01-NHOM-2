@@ -43,6 +43,13 @@ $hasResultImg = !empty($inspection['result_image']);
             <i class="bi bi-printer"></i>
             <span>In phiếu QC</span>
         </a>
+        <?php if (($inspection['final_status'] ?? '') === 'DEFECT'): ?>
+            <a href="index.php?page=inspection_create&rework_of=<?= (int)$inspection['id'] ?><?= !empty($inspection['ncr_id']) ? ('&ncr_id=' . (int)$inspection['ncr_id']) : '' ?>"
+               class="btn btn-outline-warning btn-sm d-inline-flex align-items-center gap-1 fw-semibold">
+                <i class="bi bi-tools"></i>
+                <span>Kiểm định lại sau Rework</span>
+            </a>
+        <?php endif; ?>
         <a href="<?= htmlspecialchars((string)($ncrOpenUrl ?? ('index.php?page=ncr&inspection_id=' . (int)$inspection['id'])), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1">
             <i class="bi bi-clipboard2-pulse"></i>
             <span>Mở NCR</span>
@@ -161,6 +168,59 @@ $hasResultImg = !empty($inspection['result_image']);
         </div>
     </div>
 <?php endif; ?>
+
+<!-- QMS Evidence Integrity, Business Rules Verdict & Visual Boundary Guide -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="qc-card h-100 p-3" style="border-left: 4px solid <?= !empty($evidenceIntegrity['is_valid']) ? 'var(--qc-ok)' : 'var(--qc-defect)' ?>;">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-semibold"><i class="bi bi-shield-lock-fill text-success me-1"></i>Toàn vẹn bằng chứng ảnh gốc (Evidence Integrity)</span>
+                <span class="status-pill <?= !empty($evidenceIntegrity['is_valid']) ? 'status-ok' : 'status-defect' ?> font-mono">
+                    <?= htmlspecialchars((string)($evidenceIntegrity['status'] ?? 'UNKNOWN'), ENT_QUOTES, 'UTF-8') ?>
+                </span>
+            </div>
+            <div class="small text-muted mb-1"><?= htmlspecialchars((string)($evidenceIntegrity['label_vi'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+            <div class="small font-mono text-muted text-truncate" title="<?= htmlspecialchars((string)($evidenceIntegrity['actual_sha256'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                SHA-256: <?= htmlspecialchars((string)($evidenceIntegrity['actual_sha256'] ?? 'N/A'), ENT_QUOTES, 'UTF-8') ?>
+            </div>
+            <?php if (!empty($inspection['rework_of_inspection_id'])): ?>
+                <div class="mt-2 small">
+                    <span class="badge bg-info-subtle text-info-emphasis border font-mono">
+                        Rework từ hồ sơ <a href="index.php?page=inspection_detail&id=<?= (int)$inspection['rework_of_inspection_id'] ?>">#<?= (int)$inspection['rework_of_inspection_id'] ?></a>
+                    </span>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="qc-card h-100 p-3" style="border-left: 4px solid var(--qc-accent);">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-semibold"><i class="bi bi-rulers text-primary me-1"></i>Phán quyết QMS &amp; Visual Boundary Guide</span>
+                <?php $bVerdict = (string)($inspection['business_verdict'] ?? ($inspection['final_status'] === 'OK' ? 'AUTO_PASS' : 'REVIEW_REQUIRED')); ?>
+                <span class="status-pill <?= in_array($bVerdict, ['AUTO_PASS', 'PASS_AFTER_REWORK'], true) ? 'status-ok' : ($bVerdict === 'FAIL_RULE' ? 'status-defect' : 'status-pending') ?> font-mono">
+                    <?= htmlspecialchars($bVerdict, ENT_QUOTES, 'UTF-8') ?>
+                </span>
+            </div>
+            <div class="small text-muted mb-1">
+                Tiêu chuẩn áp dụng:
+                <a href="index.php?page=standards" class="font-mono fw-semibold text-decoration-none">
+                    <?= htmlspecialchars((string)($appliedStandard['standard_code'] ?? 'STD-DEFAULT'), ENT_QUOTES, 'UTF-8') ?>
+                </a>
+                <?php if (!empty($inspection['ai_bypassed'])): ?>
+                    <span class="badge bg-warning text-dark font-mono ms-1">AI_BYPASSED (Manual Fallback)</span>
+                <?php endif; ?>
+            </div>
+            <?php if (!empty($inspection['rule_violation_summary'])): ?>
+                <div class="small font-mono text-danger mb-1"><?= htmlspecialchars((string)$inspection['rule_violation_summary'], ENT_QUOTES, 'UTF-8') ?></div>
+            <?php endif; ?>
+            <?php if (!empty($appliedStandard['visual_guide_notes'])): ?>
+                <div class="small text-muted border-top pt-1 mt-1">
+                    <strong>Limit Sample:</strong> <?= htmlspecialchars((string)$appliedStandard['visual_guide_notes'], ENT_QUOTES, 'UTF-8') ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
 
 <!-- Optical Studio Viewer -->
 <div class="qc-card mb-4 overflow-hidden"

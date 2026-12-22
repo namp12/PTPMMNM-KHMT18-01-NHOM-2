@@ -144,14 +144,14 @@ class AuthController
         $uploaded = 0;
         $overrides = 0;
         try {
-            $q1 = $db->prepare('SELECT COUNT(*) FROM product_inspections WHERE operator_id = :id');
+            $q1 = $db->prepare('SELECT COUNT(*) FROM inspections WHERE operator_id = :id');
             $q1->execute([':id' => $uid]);
             $uploaded = (int)$q1->fetchColumn();
         } catch (\Throwable $e) {
             $uploaded = 0;
         }
         try {
-            $q2 = $db->prepare("SELECT COUNT(*) FROM inspection_history WHERE user_id = :id AND action = 'LABEL_OVERRIDE'");
+            $q2 = $db->prepare("SELECT COUNT(*) FROM inspection_logs WHERE changed_by = :id AND action = 'LABEL_OVERRIDE'");
             $q2->execute([':id' => $uid]);
             $overrides = (int)$q2->fetchColumn();
         } catch (\Throwable $e) {

@@ -166,28 +166,35 @@ class InspectionController
             exit;
         }
 
-        $uniqueName = 'cam_' . date('Ymd_His') . '_' . bin2hex(random_bytes(12)) . '.' . $uploadValidation['ext'];
-        $uploadDir = __DIR__ . '/../../public/storage/uploads/';
-        $resultsDir = __DIR__ . '/../../public/storage/results/';
-        if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
-
-        $targetUploadPath = $uploadDir . $uniqueName;
-        if (!move_uploaded_file($_FILES['surface_image']['tmp_name'], $targetUploadPath)) {
+        $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw(
+            $_FILES['surface_image']['tmp_name'],
+            (string)$uploadValidation['ext'],
+            'cam'
+        );
+        if ($storedRaw === null) {
             http_response_code(500);
-            echo json_encode(['success' => false, 'error' => 'Không thể lưu ảnh chụp camera.']);
+            echo json_encode(['success' => false, 'error' => 'Không thể lưu ảnh chụp camera vào kho bằng chứng.']);
             exit;
+        }
+        $targetUploadPath = $storedRaw['abs_path'];
+
+        if ($batchNo !== '') {
+            (new BatchModel())->ensureBatchExists($batchNo, [
+                'inspector_lead_id' => (int)$user['id'],
+                'notes'             => 'Tự động tạo từ trạm Camera QC.',
+            ]);
         }
 
         $inspectionId = $this->productModel->create([
-            'product_code'   => $productCode,
-            'batch_no'       => $batchNo ?: null,
-            'original_image' => 'storage/uploads/' . $uniqueName,
-            'operator_id'    => $user['id'],
-            'operator_note'  => 'Chụp trực tiếp từ Camera QC',
+            'product_code'     => $productCode,
+            'batch_no'         => $batchNo ?: null,
+            'original_image'   => $storedRaw['ref'],
+            'raw_image_sha256' => $storedRaw['sha256'],
+            'operator_id'      => $user['id'],
+            'operator_note'    => 'Chụp trực tiếp từ Camera QC',
         ]);
 
-        $this->historyModel->log($inspectionId, 'UPLOAD_IMAGE', null, 'PENDING', (int)$user['id'], 'Chụp ảnh trực tiếp từ Camera QC');
+        $this->historyModel->log($inspectionId, 'UPLOAD_IMAGE', null, 'PENDING', (int)$user['id'], 'Chụp ảnh trực tiếp từ Camera QC (SHA-256: ' . substr($storedRaw['sha256'], 0, 12) . ')');
 
         $outcome = $this->runAiAndPersist(
             $inspectionId,
@@ -195,7 +202,7 @@ class InspectionController
             $productCode,
             $confThreshold,
             $enhanceContrast,
-            $resultsDir
+            ''
         );
 
         $saved = $this->productModel->getById($inspectionId);
@@ -318,11 +325,15 @@ class InspectionController
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
         $error = null;
         $fieldErrors = [];
+        $reworkOfId = (int)($_POST['rework_of_inspection_id'] ?? $_GET['rework_of'] ?? 0);
+        $linkedNcrId = (int)($_POST['ncr_id'] ?? $_GET['ncr_id'] ?? 0);
+        $reworkSource = $reworkOfId > 0 ? $this->productModel->getById($reworkOfId) : null;
+
         $oldInput = [
-            'product_code'         => '',
-            'batch_no'             => '',
+            'product_code'         => $reworkSource ? ($reworkSource['product_code'] . '-RW') : '',
+            'batch_no'             => $reworkSource ? (string)($reworkSource['batch_no'] ?? '') : '',
             'confidence_threshold' => $defaultThreshold,
-            'operator_note'        => '',
+            'operator_note'        => $reworkSource ? ("Kiểm định lại sau Rework cho hồ sơ #{$reworkOfId}") : '',
             'enhance_contrast'     => false,
         ];
 
@@ -373,21 +384,20 @@ class InspectionController
                     $error = 'Vui lòng kiểm tra lại các trường thông tin được đánh dấu bên dưới.';
                 } else {
                     $file = $_FILES['surface_image'];
-                    $safeExt = $uploadValidation['ext'];
-                    $uniqueName = 'img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(16)) . '.' . $safeExt;
-                    $uploadDir = __DIR__ . '/../../public/storage/uploads/';
-                    $resultsDir = __DIR__ . '/../../public/storage/results/';
+                    $safeExt = (string)$uploadValidation['ext'];
+                    $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw($file['tmp_name'], $safeExt, 'img');
 
-                    if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-                    if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
-
-                    $targetUploadPath = $uploadDir . $uniqueName;
-
-                    if (move_uploaded_file($file['tmp_name'], $targetUploadPath)) {
-                        $relativePath = 'storage/uploads/' . $uniqueName;
+                    if ($storedRaw !== null) {
+                        if ($batchNo !== '') {
+                            (new BatchModel())->ensureBatchExists($batchNo, [
+                                'inspector_lead_id' => (int)$user['id'],
+                            ]);
+                        }
+                        $targetUploadPath = $storedRaw['abs_path'];
+                        $relativePath = $storedRaw['ref'];
 
                         // Tránh tạo bản ghi trùng nếu mã sản phẩm này đang ở trạng thái Chưa chấm (PENDING)
-                        $existingPending = $this->productModel->findPendingByProductCode($productCode);
+                        $existingPending = $reworkOfId > 0 ? null : $this->productModel->findPendingByProductCode($productCode);
                         if ($existingPending) {
                             $inspectionId = (int)$existingPending['id'];
                             $this->productModel->updatePendingSubmission(
@@ -395,7 +405,8 @@ class InspectionController
                                 $batchNo ?: $existingPending['batch_no'],
                                 $relativePath,
                                 (int)$user['id'],
-                                $operatorNote ?: $existingPending['operator_note']
+                                $operatorNote ?: $existingPending['operator_note'],
+                                $storedRaw['sha256']
                             );
                             $this->historyModel->log(
                                 $inspectionId,
@@ -407,20 +418,24 @@ class InspectionController
                             );
                         } else {
                             $inspectionId = $this->productModel->create([
-                                'product_code'   => $productCode,
-                                'batch_no'       => $batchNo,
-                                'original_image' => $relativePath,
-                                'operator_id'    => $user['id'],
-                                'operator_note'  => $operatorNote
+                                'product_code'            => $productCode,
+                                'batch_no'                => $batchNo,
+                                'original_image'          => $relativePath,
+                                'raw_image_sha256'        => $storedRaw['sha256'],
+                                'rework_of_inspection_id' => $reworkOfId > 0 ? $reworkOfId : null,
+                                'ncr_id'                  => $linkedNcrId > 0 ? $linkedNcrId : null,
+                                'operator_id'             => $user['id'],
+                                'operator_note'           => $operatorNote
                             ]);
 
                             $this->historyModel->log(
                                 $inspectionId,
-                                'UPLOAD_IMAGE',
+                                $reworkOfId > 0 ? 'REWORK_REINSPECT' : 'UPLOAD_IMAGE',
                                 null,
                                 'PENDING',
                                 (int)$user['id'],
-                                'Tải ảnh bề mặt lên hệ thống kiểm tra'
+                                ($reworkOfId > 0 ? "Tải ảnh kiểm định lại sau Rework (gốc #{$reworkOfId})" : 'Tải ảnh bề mặt lên hệ thống kiểm tra')
+                                . ' [SHA-256: ' . substr($storedRaw['sha256'], 0, 12) . ']'
                             );
                         }
 
@@ -431,8 +446,8 @@ class InspectionController
                             $productCode,
                             $confThreshold,
                             $enhanceContrast,
-                            $resultsDir,
-                            null,
+                            '',
+                            (int)$user['id'],
                             'PENDING',
                             $tiledInference,
                             $useTta,
@@ -460,15 +475,160 @@ class InspectionController
     }
 
     /**
-     * Kiểm định hàng loạt nhiều ảnh cùng lúc (tối đa 10 ảnh/lần)
+     * API JSON quét từng ảnh trong hàng đợi Đa ảnh bất đồng bộ (cho phép quét 50–200+ ảnh liên tục có thanh tiến độ thực, không bị timeout HTTP)
+     */
+    public function apiBatchScanItem(): void
+    {
+        $user = AuthController::requireAuth(true);
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Phiên gửi không hợp lệ (CSRF).'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $prefixCode = preg_replace('/[^A-Za-z0-9._-]/', '', trim((string)($_POST['code_prefix'] ?? 'LOT'))) ?: 'LOT';
+        $seqIndex = max(1, (int)($_POST['seq_index'] ?? 1));
+        $customCode = trim((string)($_POST['product_code'] ?? ''));
+        $productCode = ($customCode !== '' && preg_match('/^[A-Za-z0-9._-]{1,64}$/', $customCode))
+            ? $customCode
+            : (substr($prefixCode, 0, 36) . '-' . date('His') . '-' . str_pad((string)$seqIndex, 3, '0', STR_PAD_LEFT));
+
+        $batchNo = strtoupper(trim((string)($_POST['batch_no'] ?? '')));
+        $batchName = trim((string)($_POST['batch_name'] ?? ''));
+        $materialType = trim((string)($_POST['material_type'] ?? ''));
+        $confThreshold = max(0.05, min(0.99, (float)($_POST['confidence_threshold'] ?? 0.45)));
+        $enhanceContrast = ($_POST['enhance_contrast'] ?? '') === '1';
+        $tiledInference = ($_POST['tiled_inference'] ?? '') === '1';
+        $useTta = ($_POST['use_tta'] ?? '') === '1';
+        $ensemble = ($_POST['ensemble'] ?? '') === '1';
+
+        $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+        $fileInput = $_FILES['surface_image'] ?? [];
+        $validation = SecurityHelper::validateUploadedImage($fileInput, $maxUploadBytes);
+        if (!$validation['valid']) {
+            http_response_code(422);
+            echo json_encode([
+                'success'      => false,
+                'filename'     => $fileInput['name'] ?? 'unknown',
+                'product_code' => $productCode,
+                'error'        => $validation['error'],
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($batchNo !== '') {
+            (new BatchModel())->ensureBatchExists($batchNo, [
+                'batch_name'        => $batchName,
+                'material_type'     => $materialType,
+                'target_quantity'   => max(20, (int)($_POST['expected_total'] ?? 100)),
+                'inspector_lead_id' => (int)$user['id'],
+            ]);
+        }
+
+        $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw($fileInput['tmp_name'], (string)$validation['ext'], 'batchq');
+        if ($storedRaw === null) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Không thể lưu ảnh vào kho bằng chứng.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $duplicateCode = null;
+        if ($batchNo !== '') {
+            try {
+                $dupStmt = \App\Config\Database::getConnection()->prepare(
+                    'SELECT product_code FROM inspections WHERE batch_no = :bno AND raw_image_sha256 = :sha LIMIT 1'
+                );
+                $dupStmt->execute([':bno' => $batchNo, ':sha' => $storedRaw['sha256']]);
+                $dup = $dupStmt->fetchColumn();
+                if (is_string($dup) && $dup !== '') {
+                    $duplicateCode = $dup;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        $origName = basename((string)($fileInput['name'] ?? 'image'));
+        $inspectionId = $this->productModel->create([
+            'product_code'     => $productCode,
+            'batch_no'         => $batchNo !== '' ? $batchNo : null,
+            'original_image'   => $storedRaw['ref'],
+            'raw_image_sha256' => $storedRaw['sha256'],
+            'operator_id'      => (int)$user['id'],
+            'operator_note'    => "Quét đa ảnh từ tệp: {$origName}" . ($duplicateCode ? " [Cảnh báo trùng SHA-256 với {$duplicateCode}]" : ''),
+        ]);
+
+        $this->historyModel->log(
+            $inspectionId,
+            'UPLOAD_IMAGE',
+            null,
+            'PENDING',
+            (int)$user['id'],
+            "Tải ảnh từ hàng đợi Đa ảnh ({$origName}) [SHA-256: " . substr($storedRaw['sha256'], 0, 12) . ']'
+        );
+
+        $outcome = $this->runAiAndPersist(
+            $inspectionId,
+            $storedRaw['abs_path'],
+            $productCode,
+            $confThreshold,
+            $enhanceContrast,
+            '',
+            (int)$user['id'],
+            'PENDING',
+            $tiledInference,
+            $useTta,
+            $ensemble
+        );
+
+        $savedRow = $this->productModel->getById($inspectionId);
+        $savedDefects = !empty($savedRow['defect_details']) ? json_decode((string)$savedRow['defect_details'], true) : [];
+        $viNames = [];
+        if (is_array($savedDefects)) {
+            foreach ($savedDefects as $sd) {
+                $viNames[] = DefectTranslator::toVietnamese((string)($sd['defect_type'] ?? ''));
+            }
+        }
+        $viNames = array_values(array_unique(array_filter($viNames)));
+        $defCnt = (int)($savedRow['defect_count'] ?? 0);
+
+        echo json_encode([
+            'success'            => true,
+            'ai_online'          => $outcome['success'],
+            'id'                 => $inspectionId,
+            'filename'           => $origName,
+            'product_code'       => $productCode,
+            'batch_no'           => $batchNo ?: null,
+            'status'             => $savedRow['final_status'] ?? 'PENDING',
+            'business_verdict'   => $savedRow['business_verdict'] ?? null,
+            'defect_count'       => $defCnt,
+            'defect_names_vi'    => $viNames,
+            'max_confidence'     => $savedRow['confidence_score'] !== null ? round((float)$savedRow['confidence_score'], 4) : null,
+            'processing_time_ms' => $savedRow['processing_time_ms'] !== null ? round((float)$savedRow['processing_time_ms'], 1) : null,
+            'original_image'     => $savedRow['original_image'] ?? null,
+            'result_image'       => $savedRow['result_image'] ?? null,
+            'duplicate_of'       => $duplicateCode,
+            'sha256_short'       => substr($storedRaw['sha256'], 0, 12),
+            'note'               => $outcome['success']
+                ? ($defCnt > 0 ? ("Phát hiện {$defCnt} lỗi: " . implode(', ', $viNames)) : 'Đạt chuẩn (0 lỗi)')
+                : ($outcome['error'] ?? 'Fallback MANUAL_ONLY'),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * Kiểm định hàng loạt nhiều ảnh cùng lúc (hỗ trợ tối đa 50 ảnh trực tiếp hoặc tải gói nén .ZIP nhiều ảnh, cộng hàng đợi bất đồng bộ không giới hạn trên UI)
      */
     public function batchCreate(): void
     {
         $user = AuthController::requireAuth();
         $batchModel = new BatchModel();
         $activeBatches = $batchModel->getActiveBatchCodes();
+        $allBatches = $batchModel->getAllWithStats();
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
+        $prefillBatchNo = strtoupper(trim((string)($_GET['batch_no'] ?? '')));
         $error = null;
         $batchResults = [];
 
@@ -477,38 +637,108 @@ class InspectionController
                 $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF). Vui lòng tải lại trang.';
             } else {
                 $prefixCode = trim($_POST['code_prefix'] ?? 'PROD');
-                $batchNo = trim($_POST['batch_no'] ?? '');
+                $batchNo = strtoupper(trim($_POST['batch_no'] ?? ''));
+                $batchName = trim($_POST['batch_name'] ?? '');
+                $materialType = trim($_POST['material_type'] ?? '');
                 $rawThreshold = trim($_POST['confidence_threshold'] ?? '0.45');
                 $confThreshold = is_numeric($rawThreshold) ? (float)$rawThreshold : 0.45;
                 $enhanceContrast = isset($_POST['enhance_contrast']);
+                $tiledInference = isset($_POST['tiled_inference']);
+
+                $hasMultiFiles = !empty($_FILES['surface_images']['name'][0]);
+                $hasZip = !empty($_FILES['zip_archive']['tmp_name']) && ($_FILES['zip_archive']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
 
                 if (!preg_match('/^[A-Za-z0-9._-]{1,40}$/', $prefixCode)) {
                     $error = 'Tiền tố mã sản phẩm chỉ gồm chữ, số, dấu (- _ .) và dài tối đa 40 ký tự.';
                 } elseif ($confThreshold < 0.05 || $confThreshold > 0.99) {
                     $error = 'Ngưỡng tin cậy phải nằm trong khoảng 0.05 – 0.99.';
-                } elseif (empty($_FILES['surface_images']['name'][0])) {
-                    $error = 'Vui lòng chọn ít nhất 1 tệp ảnh bề mặt.';
+                } elseif (!$hasMultiFiles && !$hasZip) {
+                    $error = 'Vui lòng chọn các tệp ảnh bề mặt hoặc tệp nén .ZIP chứa ảnh.';
                 } else {
-                    $files = $_FILES['surface_images'];
-                    $totalFiles = count($files['name']);
-                    if ($totalFiles > 10) {
-                        $error = 'Mỗi lượt chỉ cho phép kiểm định tối đa 10 ảnh để tránh quá tải máy chủ.';
-                    } else {
-                        $uploadDir = __DIR__ . '/../../public/storage/uploads/';
-                        $resultsDir = __DIR__ . '/../../public/storage/results/';
-                        if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-                        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
-                        $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
+                    $candidateItems = [];
+                    $tempExtractedFiles = [];
+                    $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
 
+                    if ($hasZip && class_exists('ZipArchive')) {
+                        $zipSize = (int)($_FILES['zip_archive']['size'] ?? 0);
+                        if ($zipSize <= 0 || $zipSize > 50 * 1024 * 1024) {
+                            $error = 'Gói nén .ZIP vượt quá giới hạn 50 MB.';
+                        } else {
+                            $za = new \ZipArchive();
+                            if ($za->open($_FILES['zip_archive']['tmp_name']) === true) {
+                                $totalUncompressed = 0;
+                                for ($zi = 0; $zi < $za->numFiles && count($candidateItems) < 50; $zi++) {
+                                    $stat = $za->statIndex($zi);
+                                    if (!$stat) continue;
+                                    $entryName = (string)$stat['name'];
+                                    if (str_ends_with($entryName, '/') || str_contains($entryName, '..') || str_starts_with(basename($entryName), '.')) {
+                                        continue;
+                                    }
+                                    $ext = strtolower(pathinfo($entryName, PATHINFO_EXTENSION));
+                                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'bmp'], true)) {
+                                        continue;
+                                    }
+                                    $uSize = (int)($stat['size'] ?? 0);
+                                    if ($uSize <= 0 || $uSize > $maxUploadBytes || ($totalUncompressed + $uSize) > 80 * 1024 * 1024) {
+                                        continue;
+                                    }
+                                    $stream = $za->getStream($entryName);
+                                    if (!$stream) continue;
+                                    $tmpExtracted = tempnam(sys_get_temp_dir(), 'qczip_');
+                                    $bytes = stream_get_contents($stream, $maxUploadBytes + 1);
+                                    fclose($stream);
+                                    if ($bytes === false || strlen($bytes) > $maxUploadBytes) {
+                                        @unlink($tmpExtracted);
+                                        continue;
+                                    }
+                                    file_put_contents($tmpExtracted, $bytes);
+                                    $totalUncompressed += strlen($bytes);
+                                    $tempExtractedFiles[] = $tmpExtracted;
+                                    $candidateItems[] = [
+                                        'name'     => basename($entryName),
+                                        'type'     => 'image/jpeg',
+                                        'tmp_name' => $tmpExtracted,
+                                        'error'    => UPLOAD_ERR_OK,
+                                        'size'     => strlen($bytes),
+                                    ];
+                                }
+                                $za->close();
+                            } else {
+                                $error = 'Không thể giải nén tệp .ZIP tải lên.';
+                            }
+                        }
+                    }
+
+                    if ($error === null && $hasMultiFiles) {
+                        $files = $_FILES['surface_images'];
+                        $totalFiles = count($files['name']);
                         for ($i = 0; $i < $totalFiles; $i++) {
-                            $singleFile = [
+                            $candidateItems[] = [
                                 'name'     => $files['name'][$i],
                                 'type'     => $files['type'][$i],
                                 'tmp_name' => $files['tmp_name'][$i],
                                 'error'    => $files['error'][$i],
                                 'size'     => $files['size'][$i],
                             ];
-                            $productCode = $prefixCode . '-' . date('His') . '-' . str_pad((string)($i + 1), 2, '0', STR_PAD_LEFT);
+                        }
+                    }
+
+                    if ($error === null && count($candidateItems) > 50) {
+                        $error = 'Chế độ tải ZIP đồng bộ hỗ trợ tối đa 50 ảnh/lượt (hãy dùng Hàng đợi Quét Đa ảnh trên giao diện để quét 100+ ảnh).';
+                    }
+
+                    if ($error === null) {
+                        if ($batchNo !== '') {
+                            $batchModel->ensureBatchExists($batchNo, [
+                                'batch_name'        => $batchName,
+                                'material_type'     => $materialType,
+                                'target_quantity'   => max(20, count($candidateItems)),
+                                'inspector_lead_id' => (int)$user['id'],
+                            ]);
+                        }
+
+                        foreach ($candidateItems as $idx => $singleFile) {
+                            $productCode = $prefixCode . '-' . date('His') . '-' . str_pad((string)($idx + 1), 3, '0', STR_PAD_LEFT);
                             $validation = SecurityHelper::validateUploadedImage($singleFile, $maxUploadBytes);
 
                             if (!$validation['valid']) {
@@ -522,25 +752,25 @@ class InspectionController
                                 continue;
                             }
 
-                            $uniqueName = 'img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(16)) . '.' . $validation['ext'];
-                            $targetUploadPath = $uploadDir . $uniqueName;
-                            if (!move_uploaded_file($singleFile['tmp_name'], $targetUploadPath)) {
+                            $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw($singleFile['tmp_name'], (string)$validation['ext'], 'batch');
+                            if ($storedRaw === null) {
                                 $batchResults[] = [
                                     'filename'     => $singleFile['name'],
                                     'product_code' => $productCode,
                                     'status'       => 'ERROR',
                                     'id'           => null,
-                                    'note'         => 'Không thể lưu tệp ảnh vào storage.',
+                                    'note'         => 'Không thể lưu tệp ảnh vào kho bằng chứng.',
                                 ];
                                 continue;
                             }
 
                             $inspectionId = $this->productModel->create([
-                                'product_code'   => $productCode,
-                                'batch_no'       => $batchNo ?: null,
-                                'original_image' => 'storage/uploads/' . $uniqueName,
-                                'operator_id'    => $user['id'],
-                                'operator_note'  => 'Kiểm định hàng loạt từ file: ' . $singleFile['name'],
+                                'product_code'     => $productCode,
+                                'batch_no'         => $batchNo ?: null,
+                                'original_image'   => $storedRaw['ref'],
+                                'raw_image_sha256' => $storedRaw['sha256'],
+                                'operator_id'      => $user['id'],
+                                'operator_note'    => 'Kiểm định hàng loạt từ file: ' . $singleFile['name'],
                             ]);
 
                             $this->historyModel->log(
@@ -549,16 +779,19 @@ class InspectionController
                                 null,
                                 'PENDING',
                                 (int)$user['id'],
-                                'Tải ảnh kiểm định hàng loạt'
+                                'Tải ảnh kiểm định hàng loạt [SHA-256: ' . substr($storedRaw['sha256'], 0, 12) . ']'
                             );
 
                             $outcome = $this->runAiAndPersist(
                                 $inspectionId,
-                                $targetUploadPath,
+                                $storedRaw['abs_path'],
                                 $productCode,
                                 $confThreshold,
                                 $enhanceContrast,
-                                $resultsDir
+                                '',
+                                (int)$user['id'],
+                                'PENDING',
+                                $tiledInference
                             );
 
                             $savedRow = $this->productModel->getById($inspectionId);
@@ -582,10 +815,17 @@ class InspectionController
                                 'product_code'    => $productCode,
                                 'status'          => $savedRow['final_status'] ?? 'PENDING',
                                 'id'              => $inspectionId,
+                                'original_image'  => $savedRow['original_image'] ?? null,
+                                'result_image'    => $savedRow['result_image'] ?? null,
                                 'defect_names_vi' => $viNames,
                                 'note'            => $summaryNote,
                             ];
                         }
+
+                        foreach ($tempExtractedFiles as $tf) {
+                            @unlink($tf);
+                        }
+                        $prefillBatchNo = $batchNo;
                     }
                 }
             }
@@ -627,8 +867,7 @@ class InspectionController
 
         $retestedCount = 0;
         foreach ($targetRows as $row) {
-            $relStorage = preg_replace('#^storage/#', '', ltrim((string)($row['original_image'] ?? ''), '/')) ?? '';
-            $imgPath = SecurityHelper::resolvePathWithin($storageDir, $relStorage);
+            $imgPath = \App\Services\EvidenceStorage::resolvePhysicalPath((string)($row['raw_storage_ref'] ?? $row['original_image'] ?? ''));
             if ($imgPath === null) {
                 continue;
             }
@@ -638,7 +877,7 @@ class InspectionController
                 (string)$row['product_code'],
                 $defaultThreshold,
                 false,
-                $resultsDir,
+                '',
                 (int)$user['id'],
                 (string)($row['final_status'] ?? 'PENDING')
             );
@@ -684,15 +923,13 @@ class InspectionController
             exit;
         }
 
-        $relStorage = preg_replace('#^storage/#', '', ltrim((string)($inspection['original_image'] ?? ''), '/')) ?? '';
-        $imageAbsPath = SecurityHelper::resolvePathWithin(__DIR__ . '/../../public/storage', $relStorage);
+        $imageAbsPath = \App\Services\EvidenceStorage::resolvePhysicalPath((string)($inspection['raw_storage_ref'] ?? $inspection['original_image'] ?? ''));
         if ($imageAbsPath === null) {
             header("Location: index.php?page=inspection_detail&id={$id}&warning=" . urlencode('Đường dẫn tệp ảnh gốc không hợp lệ.'));
             exit;
         }
 
-        $resultsDir = __DIR__ . '/../../public/storage/results/';
-        if (!is_dir($resultsDir)) mkdir($resultsDir, 0755, true);
+        $resultsDir = '';
 
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = $registryModel->getActiveDefaultThreshold();
@@ -793,10 +1030,8 @@ class InspectionController
             if (!empty($data['annotated_image_base64'])) {
                 $decodedBytes = SecurityHelper::decodeValidatedImageBase64((string)$data['annotated_image_base64']);
                 if ($decodedBytes !== null) {
-                    $resultFileName = 'res_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.jpg';
-                    $resultFilePath = $resultsDir . $resultFileName;
-                    file_put_contents($resultFilePath, $decodedBytes);
-                    $relativeResultPath = 'storage/results/' . $resultFileName;
+                    $annStored = \App\Services\EvidenceStorage::storeAnnotatedBytes($decodedBytes, 'jpg');
+                    $relativeResultPath = $annStored ? $annStored['ref'] : null;
                 }
             }
 
@@ -813,6 +1048,19 @@ class InspectionController
                 $defectsList
             );
 
+            $currentRow = $this->productModel->getById($inspectionId);
+            $qmsEval = \App\Services\StandardEvaluator::evaluateAndApply(
+                $inspectionId,
+                $productCode,
+                $currentRow['batch_no'] ?? null,
+                true,
+                $aiStatus,
+                $defectsList,
+                $maxConf,
+                $imageAbsPath,
+                $triggeredByUserId
+            );
+
             $actionName = $triggeredByUserId ? 'AI_RETRY_SUCCESS' : 'AI_INFERRED';
             $viListText = !empty($viSummaryNames) ? (' [' . implode(', ', array_unique($viSummaryNames)) . ']') : '';
             $this->historyModel->log(
@@ -821,15 +1069,27 @@ class InspectionController
                 $previousStatus,
                 $aiStatus,
                 $triggeredByUserId,
-                "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật{$viListText}, max conf: {$maxConf})"
+                "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật{$viListText}, max conf: {$maxConf}) · QMS Verdict: {$qmsEval['verdict']}"
             );
 
             return ['success' => true, 'error' => null];
         }
 
         $errorMsg = $aiResult['error'] ?? 'Lỗi không xác định từ máy chủ AI';
+        $currentRow = $this->productModel->getById($inspectionId);
+        \App\Services\StandardEvaluator::evaluateAndApply(
+            $inspectionId,
+            $productCode,
+            $currentRow['batch_no'] ?? null,
+            false,
+            'ERROR',
+            [],
+            0.0,
+            $imageAbsPath,
+            $triggeredByUserId
+        );
         $actionName = $triggeredByUserId ? 'AI_RETRY_FAILED' : 'AI_CALL_FAILED';
-        $this->historyModel->log($inspectionId, $actionName, $previousStatus, $previousStatus, $triggeredByUserId, $errorMsg);
+        $this->historyModel->log($inspectionId, $actionName, $previousStatus, $previousStatus, $triggeredByUserId, $errorMsg . ' [Fallback MANUAL_ONLY / AI_BYPASSED]');
 
         return ['success' => false, 'error' => $errorMsg];
     }
@@ -892,7 +1152,7 @@ class InspectionController
                         ':y2'      => $y2,
                         ':area'    => $area,
                     ]);
-                    $pdo->prepare("UPDATE product_inspections SET defect_count = defect_count + 1, final_status = 'DEFECT' WHERE id = :id")
+                    $pdo->prepare("UPDATE inspections SET defect_count = defect_count + 1, final_status = 'DEFECT' WHERE id = :id")
                         ->execute([':id' => $id]);
 
                     $this->historyModel->log(
@@ -910,7 +1170,7 @@ class InspectionController
                 $newStatus = $_POST['override_status'];
                 $reason = mb_substr(trim($_POST['override_reason'] ?? ''), 0, 1000);
 
-                if (!in_array($user['role'] ?? '', ['qc_operator', 'qc_lead', 'admin'], true)) {
+                if (!in_array($user['role'] ?? '', ['qc_operator', 'qc_lead', 'qa_manager', 'admin'], true)) {
                     $overrideError = 'Tài khoản của bạn không có quyền chỉnh sửa nhãn kiểm định.';
                 } elseif (!in_array($newStatus, ['OK', 'DEFECT'], true)) {
                     $overrideError = 'Trạng thái chọn không hợp lệ (chỉ chấp nhận OK hoặc DEFECT).';
@@ -919,6 +1179,32 @@ class InspectionController
                 } else {
                     $prevStatus = $inspection['final_status'];
                     $this->productModel->updateFinalStatus($id, $newStatus, (int)$user['id'], $reason);
+                    $verdictAfter = (!empty($inspection['rework_of_inspection_id']) && $newStatus === 'OK')
+                        ? 'PASS_AFTER_REWORK'
+                        : 'MANUAL_OVERRIDE';
+                    $this->productModel->updateQmsEvaluation(
+                        $id,
+                        $verdictAfter,
+                        !empty($inspection['applied_standard_id']) ? (int)$inspection['applied_standard_id'] : null,
+                        "QC Review ({$user['username']}): {$reason}",
+                        !empty($inspection['ai_bypassed'])
+                    );
+                    if ($verdictAfter === 'PASS_AFTER_REWORK') {
+                        try {
+                            \App\Config\Database::getConnection()->prepare("
+                                UPDATE nonconformances
+                                SET rework_inspection_id = :rw_id,
+                                    status = CASE WHEN status IN ('OPEN','UNDER_REVIEW','CONTAINED','CORRECTIVE_ACTION') THEN 'VERIFICATION' ELSE status END,
+                                    updated_at = NOW()
+                                WHERE inspection_id = :orig_id OR id = :ncr_id
+                            ")->execute([
+                                ':rw_id'   => $id,
+                                ':orig_id' => (int)$inspection['rework_of_inspection_id'],
+                                ':ncr_id'  => (int)($inspection['ncr_id'] ?? 0),
+                            ]);
+                        } catch (\Throwable $e) {
+                        }
+                    }
                     $this->historyModel->log($id, 'LABEL_OVERRIDE', $prevStatus, $newStatus, (int)$user['id'], $reason);
                     SecurityHelper::logSecurityEvent('LABEL_OVERRIDE', "inspection_id={$id} {$prevStatus}->{$newStatus}");
 
@@ -932,6 +1218,11 @@ class InspectionController
         $normalizedDefects = $this->productModel->getNormalizedDefects($id);
         $defects = !empty($inspection['defect_details']) ? json_decode($inspection['defect_details'], true) : [];
         $diagnostics = $this->computeInspectionDiagnostics($inspection, $normalizedDefects, is_array($defects) ? $defects : []);
+        $evidenceIntegrity = \App\Services\EvidenceStorage::verifyIntegrity($inspection);
+        $appliedStandard = (new \App\Models\StandardModel())->resolveActiveStandard(
+            (string)$inspection['product_code'],
+            !empty($inspection['batch_no']) ? (string)$inspection['batch_no'] : null
+        );
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
         $ncrOpenUrl = 'index.php?page=ncr&inspection_id=' . (int)$inspection['id'];
@@ -944,9 +1235,7 @@ class InspectionController
      */
     private function computeInspectionDiagnostics(array $inspection, array $normalizedDefects, array $rawDefects): array
     {
-        $publicRoot = __DIR__ . '/../../public/';
-        $relStorage = preg_replace('#^storage/#', '', ltrim((string)($inspection['original_image'] ?? ''), '/')) ?? '';
-        $imgPath = SecurityHelper::resolvePathWithin($publicRoot . 'storage', $relStorage);
+        $imgPath = \App\Services\EvidenceStorage::resolvePhysicalPath((string)($inspection['raw_storage_ref'] ?? $inspection['original_image'] ?? ''));
 
         $w = 640;
         $h = 640;

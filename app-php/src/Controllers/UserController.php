@@ -39,7 +39,7 @@ class UserController
                     $error = $pwErr;
                 } elseif ($fullName === '' || mb_strlen($fullName) > 100) {
                     $error = 'Họ tên không hợp lệ.';
-                } elseif (!in_array($role, ['qc_operator', 'qc_lead', 'admin'], true)) {
+                } elseif (!in_array($role, ['qc_operator', 'qc_lead', 'qa_manager', 'admin'], true)) {
                     $error = 'Vai trò không hợp lệ.';
                 } else {
                     try {

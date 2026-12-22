@@ -82,7 +82,7 @@ $stats = $storageStats ?? [];
     </div>
     <div class="qc-card-body">
         <p class="small text-muted mb-3">
-            Quét các tệp ảnh trong <code>storage/uploads/</code> và <code>storage/results/</code> không còn được tham chiếu bởi bất kỳ bản ghi nào trong bảng <code>product_inspections</code> (giữ nguyên các ảnh mẫu <code>sample_*.jpg</code>).
+            Quét các tệp ảnh trong kho bằng chứng tách biệt <code>app-php/storage/evidence/</code> (Raw &amp; Annotated ngoài web root) và <code>storage/</code> cũ không còn được tham chiếu bởi bất kỳ bản ghi nào trong bảng <code>inspections</code> (giữ nguyên các ảnh mẫu <code>sample_*.jpg</code>).
         </p>
         <form method="POST" action="index.php?page=storage">
             <?= \App\Services\SecurityHelper::csrfField() ?>

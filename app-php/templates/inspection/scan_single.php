@@ -69,6 +69,16 @@ $oldInput = $oldInput ?? [
                       novalidate
                       @submit="submitting = true">
                     <?= \App\Services\SecurityHelper::csrfField() ?>
+                    <?php if (!empty($reworkOfId)): ?>
+                        <input type="hidden" name="rework_of_inspection_id" value="<?= (int)$reworkOfId ?>">
+                        <input type="hidden" name="ncr_id" value="<?= (int)($linkedNcrId ?? 0) ?>">
+                        <div class="alert alert-warning py-2 small d-flex align-items-center gap-2 mb-3">
+                            <i class="bi bi-arrow-repeat fs-5"></i>
+                            <div>
+                                <strong>Vòng lặp Rework QMS:</strong> Đang kiểm định lại sản phẩm sau gia công sửa lỗi cho hồ sơ gốc <code>#<?= (int)$reworkOfId ?></code><?= !empty($linkedNcrId) ? (' (NCR #' . (int)$linkedNcrId . ')') : '' ?>. Nếu đạt chuẩn, hệ thống sẽ gắn nhãn <code>PASS_AFTER_REWORK</code>.
+                            </div>
+                        </div>
+                    <?php endif; ?>
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
