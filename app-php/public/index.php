@@ -34,6 +34,7 @@ use App\Controllers\AuthController;
 use App\Controllers\BatchController;
 use App\Controllers\InspectionController;
 use App\Controllers\ModelController;
+use App\Controllers\NcrController;
 use App\Controllers\ReportController;
 use App\Controllers\UserController;
 use App\Services\SecurityHelper;
@@ -132,6 +133,11 @@ try {
 
         case 'batches':
             $controller = new BatchController();
+            $controller->index();
+            break;
+
+        case 'ncr':
+            $controller = new NcrController();
             $controller->index();
             break;
 

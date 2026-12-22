@@ -185,13 +185,13 @@ PTPMMNM-KHMT18-01-NHOM-2/
 ---
 
 ## 6. Kiểm thử & Tài liệu tham khảo
-- **PHP Tests:** `php app-php/tests/run_tests.php` (**`19 PASS / 0 FAIL`**).
+- **PHP Tests:** `php app-php/tests/run_tests.php` (**`22 PASS / 0 FAIL`**).
 - **Python Tests:** `pytest service-python/tests/ -v`.
 - **Tài liệu chi tiết:** [service-python/README.md](service-python/README.md) · [app-php/README.md](app-php/README.md) · [implementation_plan.md](docs/implementation_plan.md) · [system_requirements.md](docs/system_requirements.md) · [api_spec.md](docs/api_spec.md) · [model_sources.md](docs/model_sources.md) · [deployment_guide.md](docs/deployment_guide.md).
 
 ---
 
-## 7. Tổng hợp Chức năng & Mức độ Hoàn thiện (`12 / 12` — `100%`)
+## 7. Tổng hợp Chức năng & Mức độ Hoàn thiện (core QC + QMS pilot)
 
 | STT | Nhóm chức năng | Trạng thái | Mức độ hoàn thiện | Minh chứng kiểm thử / tệp nguồn |
 | :-: | :--- | :---: | :---: | :--- |
@@ -207,8 +207,9 @@ PTPMMNM-KHMT18-01-NHOM-2/
 | 10 | **Quản lý Mô hình AI, Nạp trọng số động & Dataset Hub** | Hoàn thành | `100%` | `ModelController.php`, `model_registry.php`, `POST /v1/models/reload`, `dataset_sample` |
 | 11 | **Active Learning Export (JSON & YOLO `.zip`) & Auto-Retrain** | Hoàn thành | `100%` | `exportActiveLearningJson()`, `triggerAutoRetrain()`, `retrainStatus()` |
 | 12 | **Huấn luyện YOLOv8n 15 lớp (`NEU-DET + GC10-DET`) & Docker** | Hoàn thành | `100%` | `best.pt` (`mAP50 = 0.697`), `best_gc10.pt` (`mAP50 = 0.663`), `docker-compose.yml` |
+| 13 | **NCR/CAPA & phê duyệt đóng hồ sơ (QMS pilot)** | Pilot | — | `003_qms_ncr_capa.sql`, `NcrController.php`, `ncr.php` |
 
-> **Kết quả nghiệm thu tổng thể:** `19/19` PHP tests (`PASS`), `8/8` Python FastAPI tests (`passed`), `24/24` form `POST` có CSRF, toàn bộ `15/15` route web trả về `HTTP 200` không lỗi PHP/SQL.
+> **Kết quả kiểm chứng hiện tại:** `22/22` PHP smoke tests (`PASS`) khi chạy trên môi trường có MySQL; PHP lint toàn bộ source và Docker Compose config đã kiểm tra. QMS pilot cần chạy migration 003 trên database đích trước khi dùng route `ncr`.
 
 ---
 
@@ -223,8 +224,8 @@ Hệ thống hỗ trợ AI tự học liên tục từ dữ liệu thực tế �
    - Python FastAPI (`POST /v1/retrain`, `GET /v1/retrain/status`) fine-tune từ `best.pt` trên `threading.Thread`, cập nhật `%` tiến độ theo từng epoch (`on_train_epoch_end`).
 3. **Auto-Evaluate Guard, Nạp nóng & Tự động đăng ký:**
    - So sánh `mAP50` mới với mô hình hiện tại trước khi nạp nóng (`detector.reload`); nếu đạt chuẩn, tự động lưu `models/best_al_<timestamp>.pt`, ghi vào `model_registry` và vẽ biểu đồ tiến hóa `mAP50` (`Chart.js`).
-4. **Tự động kích hoạt theo ngưỡng (Auto-Trigger):**
-   - Khi số mẫu mới đạt ngưỡng (`>= 20` mẫu), `ModelController::maybeAutoTriggerRetrain()` tự động kích hoạt huấn luyện nền.
+4. **Kích hoạt huấn luyện có chủ đích:**
+   - Huấn luyện lại chỉ bắt đầu từ thao tác POST có xác thực và CSRF; mở trang Model Registry không tự chạy training.
 5. **WBF+IOS, TTA, Multi-Model Ensemble, Hybrid SAHI & Motion Gate:**
    - `detector.py` hỗ trợ `Weighted Box Fusion`, `IOS containment merging`, `TTA 3 góc nhìn`, `Ensemble` đa mô hình `.pt` và `Hybrid SAHI Tiled Inference` để bắt lỗi siêu nhỏ (`crazing`, `rolled_pit`).
    - `live_camera_station.php` dùng **Frame Differencing** (`64×48`) bỏ qua khung hình tĩnh khi chạy `Auto-Scan`.

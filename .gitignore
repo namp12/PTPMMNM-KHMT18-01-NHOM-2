@@ -4,9 +4,12 @@
 .env.*
 *.env
 
-# Cơ sở dữ liệu & dữ liệu SQL (bảo mật, chỉ giữ trên máy cục bộ)
-database/
+# Cơ sở dữ liệu & dữ liệu SQL (chỉ theo dõi migration có chủ đích; seed có tài khoản demo)
+database/*
+!database/migrations/
+!database/migrations/*.sql
 *.sql
+!database/migrations/*.sql
 *.sqlite
 *.sqlite3
 *.db

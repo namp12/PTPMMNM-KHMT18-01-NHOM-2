@@ -99,7 +99,6 @@ class ModelController
         $liveUncertainty = $this->aiClient->getUncertaintySamples(0.65, 10);
         $availableWeights = $this->discoverWeightFiles();
         $localDatasets = $this->scanLocalDatasets();
-        $autoTriggered = $this->maybeAutoTriggerRetrain();
 
         require __DIR__ . '/../../templates/models/model_registry.php';
     }

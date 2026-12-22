@@ -43,6 +43,10 @@ $hasResultImg = !empty($inspection['result_image']);
             <i class="bi bi-printer"></i>
             <span>In phiếu QC</span>
         </a>
+        <a href="<?= htmlspecialchars((string)($ncrOpenUrl ?? ('index.php?page=ncr&inspection_id=' . (int)$inspection['id'])), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1">
+            <i class="bi bi-clipboard2-pulse"></i>
+            <span>Mở NCR</span>
+        </a>
         <a href="index.php?page=inspection" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
             <i class="bi bi-arrow-left"></i>
             <span>Danh sách</span>

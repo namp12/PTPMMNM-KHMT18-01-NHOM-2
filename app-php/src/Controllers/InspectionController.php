@@ -934,6 +934,7 @@ class InspectionController
         $diagnostics = $this->computeInspectionDiagnostics($inspection, $normalizedDefects, is_array($defects) ? $defects : []);
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
+        $ncrOpenUrl = 'index.php?page=ncr&inspection_id=' . (int)$inspection['id'];
 
         require __DIR__ . '/../../templates/inspection/inspection_review.php';
     }

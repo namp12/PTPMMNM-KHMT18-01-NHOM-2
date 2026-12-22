@@ -50,6 +50,7 @@ app-php/
 - **Kiểm định & Quang học:** `dashboard`, `inspection` *(hỗ trợ lọc `OK`, `DEFECT`, `PENDING`, `UNCERTAIN`)*, `inspection_create`, `inspection_batch`, `inspection_camera`, `inspection_detail`, `inspection_retry`, `inspection_bulk_retry`.
 - **Biên bản & Xác thực Chữ ký số:** `inspection_print`, `verify_certificate`, `batch_print`, `export_csv`.
 - **Lô sản xuất & Mô hình AI:** `batches`, `models`, `storage`, `dataset_sample`, `dataset_inspect`, `export_active_learning`, `export_active_learning_yolo`.
+- **QMS:** `ncr` — mở NCR, theo dõi trạng thái, ghi CAPA action và phê duyệt đóng có ý nghĩa chữ ký.
 - **API JSON Nội bộ:** `ai_health`, `api_camera_live`, `api_camera_scan`, `api_compare_models`, `api_retrain_start`, `api_retrain_status`.
 
 ---

@@ -21,17 +21,29 @@ if %errorlevel% equ 0 (
     exit /b 1
 )
 
-echo [1/2] Dang tao CSDL, 7 bang, 3 views va 2 stored procedures (001_schema.sql)...
+echo [1/4] Dang tao CSDL, schema chinh (001_schema.sql)...
 call :run_sql "%~dp0..\database\migrations\001_schema.sql"
 if %errorlevel% neq 0 goto :db_error
 
-echo [2/2] Dang nap du lieu mau dong bo (001_seed.sql)...
-call :run_sql "%~dp0..\database\seed\001_seed.sql"
+echo [2/4] Dang nap quan ly lo (002_batch_quality_actions.sql)...
+call :run_sql "%~dp0..\database\migrations\002_batch_quality_actions.sql"
 if %errorlevel% neq 0 goto :db_error
+
+echo [3/4] Dang nap QMS NCR/CAPA (003_qms_ncr_capa.sql)...
+call :run_sql "%~dp0..\database\migrations\003_qms_ncr_capa.sql"
+if %errorlevel% neq 0 goto :db_error
+
+if exist "%~dp0..\database\seed\001_seed.sql" (
+    echo [4/4] Dang nap du lieu mau dong bo (001_seed.sql)...
+    call :run_sql "%~dp0..\database\seed\001_seed.sql"
+    if %errorlevel% neq 0 goto :db_error
+) else (
+    echo [4/4] Bo qua seed demo: khong tim thay database\seed\001_seed.sql.
+)
 
 echo.
 echo [THANH CONG] Da khoi tao hoan chinh database 'surface_defect_db'!
-echo Tai khoan thu nghiem: qc_operator / password123
+echo Hay tao tai khoan dau tien qua quy trinh quan tri an toan.
 pause
 exit /b 0
 

@@ -13,31 +13,6 @@ class BatchModel
     public function __construct()
     {
         $this->db = Database::getConnection();
-        $this->ensureActionPlansTable();
-    }
-
-    private function ensureActionPlansTable(): void
-    {
-        try {
-            $this->db->exec("
-                CREATE TABLE IF NOT EXISTS batch_action_plans (
-                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                    batch_no VARCHAR(64) NOT NULL,
-                    recommended_action VARCHAR(32) NOT NULL DEFAULT 'REINSPECT',
-                    reason TEXT NOT NULL,
-                    owner_id INT UNSIGNED NULL,
-                    due_date DATE NULL,
-                    status ENUM('OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED') NOT NULL DEFAULT 'OPEN',
-                    created_by INT UNSIGNED NULL,
-                    completed_at DATETIME NULL,
-                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    INDEX idx_bap_batch (batch_no)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-            ");
-        } catch (\Throwable $e) {
-            // Ignore on read-only DB users
-        }
     }
 
     /**
@@ -56,9 +31,9 @@ class BatchModel
                     ROUND(100.0 * SUM(CASE WHEN i.final_status = 'DEFECT' THEN 1 ELSE 0 END) / NULLIF(COUNT(i.id), 0), 2) AS defect_rate_pct,
                     ROUND(AVG(i.confidence_score), 4) AS avg_confidence,
                     ROUND(AVG(i.processing_time_ms), 2) AS avg_processing_ms,
-                    bap.id AS action_plan_id, bap.recommended_action AS action_plan_action,
-                    bap.status AS action_plan_status, bap.due_date AS action_plan_due_date,
-                    bap.reason AS action_plan_reason,
+                    ANY_VALUE(bap.id) AS action_plan_id, ANY_VALUE(bap.recommended_action) AS action_plan_action,
+                    ANY_VALUE(bap.status) AS action_plan_status, ANY_VALUE(bap.due_date) AS action_plan_due_date,
+                    ANY_VALUE(bap.reason) AS action_plan_reason,
                     CASE
                         WHEN COUNT(i.id) = 0 THEN 'REINSPECT'
                         WHEN SUM(CASE WHEN i.final_status = 'PENDING' THEN 1 ELSE 0 END) > 0 THEN 'REINSPECT'

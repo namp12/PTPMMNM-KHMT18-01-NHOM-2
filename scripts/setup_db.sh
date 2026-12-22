@@ -4,6 +4,8 @@ set -euo pipefail
 # Script khoi tao CSDL MySQL tren Ubuntu / WSL
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCHEMA_SQL="$ROOT_DIR/database/migrations/001_schema.sql"
+QUALITY_SQL="$ROOT_DIR/database/migrations/002_batch_quality_actions.sql"
+QMS_SQL="$ROOT_DIR/database/migrations/003_qms_ncr_capa.sql"
 SEED_SQL="$ROOT_DIR/database/seed/001_seed.sql"
 ENV_FILE="$ROOT_DIR/.env"
 
@@ -17,21 +19,31 @@ if ! command -v mysql >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "[1/4] Kiem tra va khoi dong dich vu MySQL..."
+echo "[1/6] Kiem tra va khoi dong dich vu MySQL..."
 if ! sudo service mysql status >/dev/null 2>&1; then
     sudo service mysql start
 fi
 
-if [ ! -f "$SCHEMA_SQL" ] || [ ! -f "$SEED_SQL" ]; then
+if [ ! -f "$SCHEMA_SQL" ] || [ ! -f "$QUALITY_SQL" ] || [ ! -f "$QMS_SQL" ]; then
     echo "[LOI] Khong tim thay file SQL trong $ROOT_DIR/database/"
     exit 1
 fi
 
-echo "[2/4] Dang nap schema (001_schema.sql)..."
+echo "[2/6] Dang nap schema (001_schema.sql)..."
 sudo mysql < "$SCHEMA_SQL"
 
-echo "[3/4] Dang nap du lieu mau (001_seed.sql)..."
-sudo mysql < "$SEED_SQL"
+echo "[3/6] Dang nap mo rong quan ly lo (002_batch_quality_actions.sql)..."
+sudo mysql < "$QUALITY_SQL"
+
+echo "[4/6] Dang nap QMS NCR/CAPA (003_qms_ncr_capa.sql)..."
+sudo mysql < "$QMS_SQL"
+
+if [ -f "$SEED_SQL" ]; then
+    echo "[5/6] Dang nap du lieu mau (001_seed.sql)..."
+    sudo mysql < "$SEED_SQL"
+else
+    echo "[5/6] Bo qua seed demo: khong tim thay database/seed/001_seed.sql."
+fi
 
 # Doc thong tin user tu .env (hoac sinh mat khau ngau nhien cho qc_app)
 DB_USER="qc_app"
@@ -49,7 +61,7 @@ if [ -z "$DB_PASS" ]; then
     DB_PASS="$(openssl rand -hex 12)"
 fi
 
-echo "[4/4] Cau hinh tai khoan MySQL cho PHP ($DB_USER@127.0.0.1)..."
+echo "[6/6] Cau hinh tai khoan MySQL cho PHP ($DB_USER@127.0.0.1)..."
 sudo mysql -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASS}'; GRANT ALL PRIVILEGES ON surface_defect_db.* TO '${DB_USER}'@'127.0.0.1'; FLUSH PRIVILEGES;"
 
 echo ""

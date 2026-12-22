@@ -9,6 +9,7 @@ require_once __DIR__ . '/../src/Models/ProductModel.php';
 require_once __DIR__ . '/../src/Models/HistoryModel.php';
 require_once __DIR__ . '/../src/Models/BatchModel.php';
 require_once __DIR__ . '/../src/Models/ModelRegistryModel.php';
+require_once __DIR__ . '/../src/Models/NcrModel.php';
 require_once __DIR__ . '/../src/Models/UserModel.php';
 require_once __DIR__ . '/../src/Services/PythonAiClient.php';
 require_once __DIR__ . '/../src/Services/SecurityHelper.php';
@@ -17,6 +18,7 @@ require_once __DIR__ . '/../src/Controllers/InspectionController.php';
 require_once __DIR__ . '/../src/Controllers/BatchController.php';
 require_once __DIR__ . '/../src/Controllers/ModelController.php';
 require_once __DIR__ . '/../src/Controllers/UserController.php';
+require_once __DIR__ . '/../src/Controllers/NcrController.php';
 
 use App\Config\Database;
 use App\Models\ProductModel;
@@ -32,6 +34,7 @@ $classes = [
     App\Models\HistoryModel::class,
     App\Models\BatchModel::class,
     App\Models\ModelRegistryModel::class,
+    App\Models\NcrModel::class,
     App\Models\UserModel::class,
     App\Services\PythonAiClient::class,
     App\Services\SecurityHelper::class,
@@ -40,6 +43,7 @@ $classes = [
     App\Controllers\BatchController::class,
     App\Controllers\ModelController::class,
     App\Controllers\UserController::class,
+    App\Controllers\NcrController::class,
 ];
 
 $passed = 0;
@@ -74,6 +78,18 @@ if (method_exists(ProductModel::class, 'findPendingByProductCode')
     $passed++;
 } else {
     echo "[FAIL] Missing expected model or controller methods.\n";
+    $failed++;
+}
+
+if (method_exists(App\Models\NcrModel::class, 'create')
+    && method_exists(App\Models\NcrModel::class, 'closeWithApproval')
+    && method_exists(App\Models\NcrModel::class, 'addAction')
+    && method_exists(App\Controllers\NcrController::class, 'index')
+    && file_exists(__DIR__ . '/../../database/migrations/003_qms_ncr_capa.sql')) {
+    echo "[PASS] NCR/CAPA model, controller & migration are available.\n";
+    $passed++;
+} else {
+    echo "[FAIL] NCR/CAPA vertical slice is incomplete.\n";
     $failed++;
 }
 

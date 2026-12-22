@@ -52,6 +52,13 @@ $navManage = [
         'match' => ['batches'],
     ],
     [
+        'id' => 'ncr',
+        'href' => 'index.php?page=ncr',
+        'icon' => 'bi-clipboard2-pulse',
+        'label' => 'NCR & CAPA',
+        'match' => ['ncr'],
+    ],
+    [
         'id' => 'models',
         'href' => 'index.php?page=models',
         'icon' => 'bi-cpu-fill',
