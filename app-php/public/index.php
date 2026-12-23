@@ -36,8 +36,11 @@ use App\Controllers\InspectionController;
 use App\Controllers\MediaController;
 use App\Controllers\ModelController;
 use App\Controllers\NcrController;
+use App\Controllers\OutboxController;
 use App\Controllers\ReportController;
+use App\Controllers\ShiftController;
 use App\Controllers\StandardController;
+use App\Controllers\SupplierController;
 use App\Controllers\UserController;
 use App\Services\SecurityHelper;
 
@@ -160,6 +163,31 @@ try {
 
         case 'ncr':
             $controller = new NcrController();
+            $controller->index();
+            break;
+
+        case 'ncr_8d_print':
+            $controller = new NcrController();
+            $controller->print8d();
+            break;
+
+        case 'shifts':
+            $controller = new ShiftController();
+            $controller->index();
+            break;
+
+        case 'shift_handover_print':
+            $controller = new ShiftController();
+            $controller->printHandover();
+            break;
+
+        case 'suppliers':
+            $controller = new SupplierController();
+            $controller->index();
+            break;
+
+        case 'outbox':
+            $controller = new OutboxController();
             $controller->index();
             break;
 

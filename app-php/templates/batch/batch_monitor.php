@@ -188,8 +188,8 @@ foreach ($batches as $bs) {
                         <input type="text" name="material_lot" class="form-control font-mono" placeholder="COIL-RAW-77">
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label">Nhà cung cấp</label>
-                        <input type="text" name="supplier_name" class="form-control" placeholder="Formosa / Hòa Phát">
+                        <label class="form-label">Nhà cung cấp (AVL)</label>
+                        <input type="text" name="supplier_name" list="avlSuppliersDatalist" class="form-control" placeholder="Chọn hoặc nhập NCC">
                     </div>
                     <div class="col-md-2">
                         <label class="form-label">Dây chuyền</label>
@@ -212,6 +212,11 @@ foreach ($batches as $bs) {
                         <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Tạo Lô sản xuất</button>
                     </div>
                 </form>
+                <datalist id="avlSuppliersDatalist">
+                    <?php foreach (($suppliersList ?? []) as $sup): ?>
+                        <option value="<?= htmlspecialchars((string)$sup['supplier_name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)$sup['supplier_code'] . ' · ' . $sup['manual_status'], ENT_QUOTES, 'UTF-8') ?></option>
+                    <?php endforeach; ?>
+                </datalist>
             </div>
         </div>
 
@@ -403,7 +408,11 @@ foreach ($batches as $bs) {
                                                     @click='openClone(<?= (int)$b['id'] ?>, <?= htmlspecialchars(json_encode((string)$b['batch_no']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($displayName ?: (string)$b['material_type'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)'>
                                                 <i class="bi bi-copy"></i>
                                             </button>
-                                            <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm" title="In biên bản CoA/CoC"><i class="bi bi-printer"></i></a>
+                                            <?php if (!empty($b['coa_eligible'])): ?>
+                                                <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-success btn-sm" title="Lô đã RELEASED & 0 NCR mở — Sẵn sàng cấp Chứng nhận CoA/CoC B2B"><i class="bi bi-patch-check-fill"></i> CoA</a>
+                                            <?php else: ?>
+                                                <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm text-danger" title="CoA Gate đang KHÓA (chưa RELEASED hoặc còn <?= (int)($b['open_ncr_count'] ?? 0) ?> NCR mở)"><i class="bi bi-lock-fill"></i></a>
+                                            <?php endif; ?>
                                             <a href="index.php?page=export_csv&keyword=<?= urlencode((string)$b['batch_no']) ?>" class="btn btn-outline-secondary btn-sm" title="Xuất CSV lô này"><i class="bi bi-download"></i></a>
                                             <?php if ($canLead && $batchStatus !== 'ARCHIVED'): ?>
                                                 <form method="POST" action="index.php?page=batches" class="m-0">

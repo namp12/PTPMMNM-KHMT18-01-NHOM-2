@@ -4,6 +4,7 @@ $currentPage = (string)($_GET['page'] ?? ($currentUser ? 'dashboard' : 'login'))
 $pageHeading = (string)($pageTitle ?? 'Hệ thống QC Bề mặt');
 $isAdmin = ($currentUser['role'] ?? '') === 'admin';
 $userInitial = mb_strtoupper(mb_substr((string)($currentUser['full_name'] ?? 'U'), 0, 1, 'UTF-8'), 'UTF-8');
+$activeAndonCount = $currentUser ? \App\Services\OcapService::countActiveAndonStops() : 0;
 
 $navPrimary = [
     [
@@ -12,6 +13,14 @@ $navPrimary = [
         'icon' => 'bi-grid-1x2-fill',
         'label' => 'Tổng quan QC',
         'match' => ['dashboard'],
+    ],
+    [
+        'id' => 'shifts',
+        'href' => 'index.php?page=shifts',
+        'icon' => 'bi-shield-lock-fill',
+        'label' => 'Vận hành Ca & Andon',
+        'match' => ['shifts', 'shift_handover_print'],
+        'badge' => $activeAndonCount > 0 ? $activeAndonCount : null,
     ],
     [
         'id' => 'inspection',
@@ -48,22 +57,36 @@ $navManage = [
         'id' => 'batches',
         'href' => 'index.php?page=batches',
         'icon' => 'bi-boxes',
-        'label' => 'Lô sản xuất & Hold',
-        'match' => ['batches', 'batch_detail'],
+        'label' => 'Lô sản xuất & CoA',
+        'match' => ['batches', 'batch_detail', 'batch_print'],
+    ],
+    [
+        'id' => 'suppliers',
+        'href' => 'index.php?page=suppliers',
+        'icon' => 'bi-truck',
+        'label' => 'Nhà cung cấp (IQC)',
+        'match' => ['suppliers'],
     ],
     [
         'id' => 'standards',
         'href' => 'index.php?page=standards',
         'icon' => 'bi-rulers',
-        'label' => 'Tiêu chuẩn & Rules',
+        'label' => 'Tiêu chuẩn & Mô phỏng',
         'match' => ['standards'],
     ],
     [
         'id' => 'ncr',
         'href' => 'index.php?page=ncr',
         'icon' => 'bi-clipboard2-pulse',
-        'label' => 'NCR & CAPA',
-        'match' => ['ncr'],
+        'label' => 'NCR, MRB & 8D Report',
+        'match' => ['ncr', 'ncr_8d_print'],
+    ],
+    [
+        'id' => 'outbox',
+        'href' => 'index.php?page=outbox',
+        'icon' => 'bi-diagram-3-fill',
+        'label' => 'Tích hợp ERP / WMS',
+        'match' => ['outbox'],
     ],
     [
         'id' => 'models',
@@ -159,7 +182,12 @@ if ($isAdmin) {
                    title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
                    <?= $isActive ? 'aria-current="page"' : '' ?>>
                     <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
-                    <span class="qc-nav-label"><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="qc-nav-label d-flex justify-content-between align-items-center flex-fill">
+                        <span><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                        <?php if (!empty($item['badge'])): ?>
+                            <span class="badge rounded-pill bg-danger font-mono ms-1"><?= (int)$item['badge'] ?></span>
+                        <?php endif; ?>
+                    </span>
                 </a>
             <?php endforeach; ?>
 
@@ -171,7 +199,12 @@ if ($isAdmin) {
                    title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
                    <?= $isActive ? 'aria-current="page"' : '' ?>>
                     <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
-                    <span class="qc-nav-label"><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="qc-nav-label d-flex justify-content-between align-items-center flex-fill">
+                        <span><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                        <?php if (!empty($item['badge'])): ?>
+                            <span class="badge rounded-pill bg-danger font-mono ms-1"><?= (int)$item['badge'] ?></span>
+                        <?php endif; ?>
+                    </span>
                 </a>
             <?php endforeach; ?>
         </nav>
@@ -285,6 +318,20 @@ if ($isAdmin) {
 
         <!-- Page Content -->
         <main class="qc-content">
+            <?php if ($activeAndonCount > 0): ?>
+                <div class="alert alert-danger border-danger shadow-sm d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-megaphone-fill fs-5 text-danger"></i>
+                        <div>
+                            <strong class="font-mono">ANDON DỪNG CHUYỀN ĐANG KÍCH HOẠT (<?= (int)$activeAndonCount ?> CẢNH BÁO OCAP):</strong>
+                            <span class="small ms-1">Phát hiện quy luật lỗi bất thường trên dây chuyền. Trạm kiểm định trên lô vi phạm tạm khóa cho tới khi Trưởng ca lập biên bản xử lý.</span>
+                        </div>
+                    </div>
+                    <a href="index.php?page=shifts#ocap" class="btn btn-danger btn-sm fw-semibold">
+                        <i class="bi bi-tools me-1"></i>Xử lý Andon / OCAP
+                    </a>
+                </div>
+            <?php endif; ?>
             <?= $content ?? '' ?>
         </main>
 

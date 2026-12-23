@@ -16,7 +16,11 @@ require_once __DIR__ . '/../src/Models/BatchModel.php';
 require_once __DIR__ . '/../src/Models/ModelRegistryModel.php';
 require_once __DIR__ . '/../src/Models/StandardModel.php';
 require_once __DIR__ . '/../src/Models/NcrModel.php';
+require_once __DIR__ . '/../src/Models/ShiftModel.php';
 require_once __DIR__ . '/../src/Models/UserModel.php';
+require_once __DIR__ . '/../src/Services/OutboxService.php';
+require_once __DIR__ . '/../src/Services/OcapService.php';
+require_once __DIR__ . '/../src/Services/ImpactSimulatorService.php';
 require_once __DIR__ . '/../src/Services/StandardEvaluator.php';
 require_once __DIR__ . '/../src/Controllers/AuthController.php';
 require_once __DIR__ . '/../src/Controllers/MediaController.php';
@@ -26,6 +30,9 @@ require_once __DIR__ . '/../src/Controllers/StandardController.php';
 require_once __DIR__ . '/../src/Controllers/ModelController.php';
 require_once __DIR__ . '/../src/Controllers/UserController.php';
 require_once __DIR__ . '/../src/Controllers/NcrController.php';
+require_once __DIR__ . '/../src/Controllers/ShiftController.php';
+require_once __DIR__ . '/../src/Controllers/SupplierController.php';
+require_once __DIR__ . '/../src/Controllers/OutboxController.php';
 
 use App\Config\Database;
 use App\Models\BatchModel;
@@ -62,6 +69,13 @@ $classes = [
     App\Controllers\ModelController::class,
     App\Controllers\UserController::class,
     App\Controllers\NcrController::class,
+    App\Models\ShiftModel::class,
+    App\Services\OcapService::class,
+    App\Services\OutboxService::class,
+    App\Services\ImpactSimulatorService::class,
+    App\Controllers\ShiftController::class,
+    App\Controllers\SupplierController::class,
+    App\Controllers\OutboxController::class,
 ];
 
 $passed = 0;
@@ -251,6 +265,44 @@ try {
         $batchModel->deleteOrArchiveBatch((int)$cloned['id'], 1, 'Cleanup unit test clone');
     }
     $pdo->prepare('DELETE FROM batch_audit_logs WHERE batch_no LIKE :p')->execute([':p' => $autoBatchNo . '%']);
+
+    // 5.6 Kiểm tra Giai đoạn 2 Doanh nghiệp: CoA/CoC Release Gate, Impact Simulation & Integration Outbox HMAC
+    $coaBatchNo = 'BATCH-COA-UT-' . time();
+    $batchModel->ensureBatchExists($coaBatchNo, ['batch_name' => 'Lô Test CoA Gate', 'inspector_lead_id' => 1]);
+    $gateHold = $batchModel->checkCoaEligibility($coaBatchNo);
+    $assert($gateHold['eligible'] === false, 'BatchModel::checkCoaEligibility blocks CoA issuance before RELEASED status.');
+
+    $outboxId = \App\Services\OutboxService::enqueue('WMS_WAREHOUSE', 'WMS_LOT_HOLD_LOCK', $coaBatchNo, ['batch_no' => $coaBatchNo]);
+    $outboxRows = \App\Services\OutboxService::getAll(null, 5);
+    $foundOutbox = null;
+    foreach ($outboxRows as $or) {
+        if ((int)$or['id'] === $outboxId) {
+            $foundOutbox = $or;
+            break;
+        }
+    }
+    $assert(
+        $outboxId > 0
+        && $foundOutbox !== null
+        && \App\Services\OutboxService::verifyPayloadHmac((string)$foundOutbox['payload_json'], (string)$foundOutbox['hmac_signature']) === true,
+        'OutboxService enqueues JSON event with idempotency_key and valid HMAC-SHA256 signature.'
+    );
+    if ($outboxId > 0) {
+        $pdo->prepare('DELETE FROM integration_outbox WHERE id = :id')->execute([':id' => $outboxId]);
+    }
+    $coaBatchRow = $batchModel->getByBatchNo($coaBatchNo);
+    if ($coaBatchRow) {
+        $batchModel->deleteOrArchiveBatch((int)$coaBatchRow['id'], 1, 'Cleanup CoA unit test');
+    }
+    $pdo->prepare('DELETE FROM batch_audit_logs WHERE batch_no = :bno')->execute([':bno' => $coaBatchNo]);
+
+    if ($activeStd) {
+        $simRes = \App\Services\ImpactSimulatorService::simulate($activeStd, 0.45, 50);
+        $assert(
+            isset($simRes['ok_to_defect'], $simRes['defect_to_ok'], $simRes['candidate_escape_pct'], $simRes['candidate_fp_pct']),
+            'ImpactSimulatorService replays historical inspections and computes Escape Rate & False Positive deltas.'
+        );
+    }
 
     // Dọn dẹp dữ liệu test
     $pdo->prepare('DELETE FROM nonconformances WHERE id = :nid OR inspection_id = :iid')->execute([':nid' => $ncrId, ':iid' => $newId]);

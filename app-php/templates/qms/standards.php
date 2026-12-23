@@ -28,6 +28,144 @@ $canApprove = in_array($userRole, ['qa_manager', 'admin'], true);
         <div class="alert alert-danger alert-dismissible fade show"><?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     <?php endif; ?>
 
+    <!-- PHÂN HỆ MÔ PHỎNG TÁC ĐỘNG TRƯỚC KHI ĐỔI TIÊU CHUẨN / NGƯỠNG MODEL (REPLAY & IMPACT SIMULATION) -->
+    <div class="qc-card mb-4" style="border-top: 3px solid #6366f1;">
+        <div class="qc-card-header flex-wrap gap-2">
+            <div>
+                <h2 class="qc-card-title mb-0"><i class="bi bi-Activity bi-cpu-fill text-primary"></i><span>Mô Phỏng Tác Động Trên Tập Dữ Liệu Lịch Sử Đã QC Duyệt (Replay &amp; Impact Simulation)</span></h2>
+                <div class="small text-muted mt-1">Chạy đối chiếu thử nghiệm Tiêu chuẩn / Ngưỡng AI mới trên dữ liệu lịch sử để đo lường biến động <strong>Đạt &harr; Lỗi</strong>, <strong>Escape Rate (Lọt lỗi)</strong> và <strong>False Positive (Báo giả)</strong> trước khi QA Manager ký số ban hành</div>
+            </div>
+        </div>
+        <div class="qc-card-body">
+            <form method="POST" action="index.php?page=standards" class="row g-2 align-items-end">
+                <?= \App\Services\SecurityHelper::csrfField() ?>
+                <input type="hidden" name="run_impact_simulation" value="1">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">Bộ tiêu chuẩn thử nghiệm</label>
+                    <select name="sim_standard_id" class="form-select form-select-sm font-mono">
+                        <?php foreach ($standards as $sOpt): ?>
+                            <option value="<?= (int)$sOpt['id'] ?>"><?= htmlspecialchars((string)$sOpt['standard_code'] . ' (' . $sOpt['status'] . ')', ENT_QUOTES, 'UTF-8') ?></option>
+                        <?php endforeach; ?>
+                        <option value="0">-- Cấu hình giả lập tùy chỉnh --</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Ngưỡng cắt AI (Conf)</label>
+                    <input type="number" step="0.05" min="0.05" max="0.99" name="sim_ai_threshold" class="form-control form-control-sm font-mono" value="<?= htmlspecialchars((string)($_POST['sim_ai_threshold'] ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Ngưỡng UNCERTAIN</label>
+                    <input type="number" step="0.05" min="0.05" max="0.99" name="sim_min_review_conf" class="form-control form-control-sm font-mono" placeholder="Theo tiêu chuẩn" value="<?= htmlspecialchars((string)($_POST['sim_min_review_conf'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label small fw-semibold">Max lỗi</label>
+                    <input type="number" min="0" name="sim_max_defect_count" class="form-control form-control-sm font-mono" placeholder="Auto" value="<?= htmlspecialchars((string)($_POST['sim_max_defect_count'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold">Max diện tích (%)</label>
+                    <input type="number" step="0.1" min="0.1" name="sim_max_area_pct" class="form-control form-control-sm font-mono" placeholder="Theo STD" value="<?= htmlspecialchars((string)($_POST['sim_max_area_pct'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">
+                        <i class="bi bi-play-circle-fill me-1"></i>Chạy Mô phỏng
+                    </button>
+                </div>
+            </form>
+
+            <?php if (!empty($simulationReport)): ?>
+                <?php $sim = $simulationReport; ?>
+                <hr>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <div class="small font-mono">
+                        Kết quả Replay cho <strong><?= htmlspecialchars((string)$sim['standard_code'], ENT_QUOTES, 'UTF-8') ?></strong>
+                        (AI Threshold = <code><?= number_format((float)$sim['ai_threshold'], 2) ?></code>)
+                        trên <strong><?= (int)$sim['total_samples'] ?></strong> hồ sơ lịch sử (trong đó <strong><?= (int)$sim['human_verified_count'] ?></strong> mẫu đã có QC duyệt tay)
+                    </div>
+                    <span class="status-pill <?= str_starts_with((string)$sim['risk_advisory'], 'CẢNH BÁO') ? 'status-defect' : 'status-ok' ?> font-mono">
+                        <?= htmlspecialchars((string)$sim['risk_advisory'], ENT_QUOTES, 'UTF-8') ?>
+                    </span>
+                </div>
+
+                <div class="row g-3 mb-3 text-center">
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 border rounded-3 h-100" style="background: var(--qc-surface-subtle);">
+                            <div class="small text-muted">Đổi từ ĐẠT &rarr; LỖI</div>
+                            <div class="h4 fw-bold font-mono text-danger mb-0"><?= (int)$sim['ok_to_defect'] ?> SP</div>
+                            <div class="small text-muted">Siết chặt hơn hiện tại</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 border rounded-3 h-100" style="background: var(--qc-surface-subtle);">
+                            <div class="small text-muted">Đổi từ LỖI &rarr; ĐẠT</div>
+                            <div class="h4 fw-bold font-mono text-success mb-0"><?= (int)$sim['defect_to_ok'] ?> SP</div>
+                            <div class="small text-muted">Nới lỏng / trong Limit Sample</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 border rounded-3 h-100" style="background: var(--qc-surface-subtle);">
+                            <div class="small text-muted">Tỷ lệ Lọt lỗi (Escape Rate)</div>
+                            <div class="h5 fw-bold font-mono mb-0 <?= (float)$sim['delta_escape_pct'] > 0 ? 'text-danger' : 'text-success' ?>">
+                                <?= number_format((float)$sim['current_escape_rate_pct'], 2) ?>% &rarr; <?= number_format((float)$sim['candidate_escape_pct'], 2) ?>%
+                            </div>
+                            <div class="small font-mono text-muted">&Delta; <?= ((float)$sim['delta_escape_pct'] >= 0 ? '+' : '') . number_format((float)$sim['delta_escape_pct'], 2) ?>%</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 border rounded-3 h-100" style="background: var(--qc-surface-subtle);">
+                            <div class="small text-muted">Tỷ lệ Báo giả (False Positive)</div>
+                            <div class="h5 fw-bold font-mono mb-0 <?= (float)$sim['delta_fp_pct'] > 0 ? 'text-warning' : 'text-success' ?>">
+                                <?= number_format((float)$sim['current_fp_rate_pct'], 2) ?>% &rarr; <?= number_format((float)$sim['candidate_fp_pct'], 2) ?>%
+                            </div>
+                            <div class="small font-mono text-muted">&Delta; <?= ((float)$sim['delta_fp_pct'] >= 0 ? '+' : '') . number_format((float)$sim['delta_fp_pct'], 2) ?>% · Tự động hóa: <?= number_format((float)$sim['auto_decision_rate_pct'], 1) ?>%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <?php if (!empty($sim['changed_samples'])): ?>
+                    <div class="small fw-semibold mb-1">Danh sách mẫu bị thay đổi phán quyết khi áp dụng cấu hình mới (<?= count($sim['changed_samples']) ?> mẫu tiêu biểu):</div>
+                    <div class="table-responsive border rounded-3">
+                        <table class="table table-sm table-modern mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th>Mã SP / Lô</th>
+                                    <th>Ground Truth QC</th>
+                                    <th>Hiện tại &rarr; Mô phỏng</th>
+                                    <th>QMS Verdict mới</th>
+                                    <th>Max Conf</th>
+                                    <th>Căn cứ quy tắc</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($sim['changed_samples'] as $cs): ?>
+                                    <tr>
+                                        <td class="font-mono">
+                                            <a href="index.php?page=inspection_detail&id=<?= (int)$cs['id'] ?>" class="fw-semibold text-decoration-none"><?= htmlspecialchars((string)$cs['product_code'], ENT_QUOTES, 'UTF-8') ?></a>
+                                            <span class="text-muted">(<?= htmlspecialchars((string)$cs['batch_no'], ENT_QUOTES, 'UTF-8') ?>)</span>
+                                        </td>
+                                        <td class="font-mono">
+                                            <?= htmlspecialchars((string)$cs['ground_truth'], ENT_QUOTES, 'UTF-8') ?>
+                                            <?php if (!empty($cs['human_reviewed'])): ?><span class="badge bg-info-subtle text-info-emphasis border">QC Reviewed</span><?php endif; ?>
+                                        </td>
+                                        <td class="font-mono fw-bold">
+                                            <span class="<?= $cs['old_status'] === 'OK' ? 'text-success' : 'text-danger' ?>"><?= htmlspecialchars((string)$cs['old_status'], ENT_QUOTES, 'UTF-8') ?></span>
+                                            &rarr;
+                                            <span class="<?= $cs['new_status'] === 'OK' ? 'text-success' : 'text-danger' ?>"><?= htmlspecialchars((string)$cs['new_status'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        </td>
+                                        <td><span class="badge bg-secondary-subtle text-body border font-mono"><?= htmlspecialchars((string)$cs['new_verdict'], ENT_QUOTES, 'UTF-8') ?></span></td>
+                                        <td class="font-mono"><?= number_format((float)$cs['max_confidence'] * 100, 1) ?>%</td>
+                                        <td class="text-muted"><?= htmlspecialchars((string)$cs['reason'], ENT_QUOTES, 'UTF-8') ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php else: ?>
+                    <div class="small text-muted fst-italic">Không có sản phẩm nào bị đảo phán quyết giữa cấu hình hiện tại và cấu hình thử nghiệm này.</div>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </div>
+
     <?php if ($canEdit): ?>
         <div class="qc-card mb-4" x-show="showCreate" x-cloak style="border-top: 3px solid var(--qc-accent);">
             <div class="qc-card-header">

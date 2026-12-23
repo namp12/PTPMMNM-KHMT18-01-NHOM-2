@@ -154,4 +154,96 @@ class OutboxService
             ->execute([':att' => $attempts, ':resp' => $ackMsg, ':id' => $id]);
         return ['success' => true, 'status' => 'DELIVERED'];
     }
+
+    public static function verifyPayloadHmac(string $payloadJson, string $expectedHmac): bool
+    {
+        if ($expectedHmac === '') {
+            return false;
+        }
+        $calc = hash_hmac('sha256', $payloadJson, self::getWebhookSecret());
+        return hash_equals($calc, $expectedHmac);
+    }
+
+    public static function dispatchAllPending(int $limit = 30): int
+    {
+        try {
+            $db = Database::getConnection();
+            $stmt = $db->prepare("
+                SELECT id FROM integration_outbox
+                WHERE delivery_status IN ('PENDING', 'FAILED_RETRY')
+                ORDER BY id ASC LIMIT :lim
+            ");
+            $stmt->bindValue(':lim', max(1, min(100, $limit)), PDO::PARAM_INT);
+            $stmt->execute();
+            $ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            $delivered = 0;
+            foreach ($ids as $id) {
+                $res = self::dispatchById((int)$id);
+                if (!empty($res['success'])) {
+                    $delivered++;
+                }
+            }
+            return $delivered;
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    public static function simulateFailureById(int $id): bool
+    {
+        try {
+            $db = Database::getConnection();
+            $stmt = $db->prepare('SELECT attempt_count FROM integration_outbox WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $id]);
+            $cur = $stmt->fetch();
+            if (!$cur) {
+                return false;
+            }
+            $att = (int)$cur['attempt_count'] + 1;
+            $newSt = $att >= 5 ? 'DEAD_LETTER' : 'FAILED_RETRY';
+            $resp = $newSt === 'DEAD_LETTER'
+                ? '504 Gateway Timeout (Max 5 retries exceeded -> Moved to Dead-Letter Queue)'
+                : "503 Service Unavailable (Simulated ERP/WMS Timeout — Retry #{$att}/5 scheduled)";
+            return $db->prepare("
+                UPDATE integration_outbox
+                SET delivery_status = :st, attempt_count = :att, last_response = :resp
+                WHERE id = :id
+            ")->execute([':st' => $newSt, ':att' => $att, ':resp' => $resp, ':id' => $id]);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    public static function getStats(): array
+    {
+        $stats = [
+            'total'         => 0,
+            'PENDING'       => 0,
+            'DELIVERED'     => 0,
+            'FAILED_RETRY'  => 0,
+            'DEAD_LETTER'   => 0,
+            'WMS_WAREHOUSE' => 0,
+            'SAP_ERP'       => 0,
+            'MES_PLC'       => 0,
+        ];
+        try {
+            $db = Database::getConnection();
+            foreach ($db->query('SELECT delivery_status, COUNT(*) AS cnt FROM integration_outbox GROUP BY delivery_status')->fetchAll() as $r) {
+                $k = (string)$r['delivery_status'];
+                $c = (int)$r['cnt'];
+                if (isset($stats[$k])) {
+                    $stats[$k] = $c;
+                }
+                $stats['total'] += $c;
+            }
+            foreach ($db->query('SELECT target_system, COUNT(*) AS cnt FROM integration_outbox GROUP BY target_system')->fetchAll() as $r) {
+                $k = (string)$r['target_system'];
+                if (isset($stats[$k])) {
+                    $stats[$k] = (int)$r['cnt'];
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+        return $stats;
+    }
 }

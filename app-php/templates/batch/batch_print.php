@@ -7,31 +7,101 @@ $okCount = (int)($batch['ok_count'] ?? 0);
 $defCount = (int)($batch['defect_count'] ?? 0);
 $defRate = $inspected > 0 ? round(($defCount / $inspected) * 100, 1) : 0.0;
 $batchStatus = (string)($batch['status'] ?? 'IN_PROGRESS');
+$coaGate = $coaGate ?? ['eligible' => false, 'open_ncr_count' => 0, 'open_ncrs' => [], 'reasons' => []];
+$coaEligible = !empty($coaGate['eligible']);
+$coaSignature = $coaSignature ?? ($batch['coa_signature_hash'] ?? null);
+$approvals = $approvals ?? [];
 ?>
 
 <div class="mx-auto" style="max-width: 980px;">
     <div class="d-flex justify-content-between align-items-center mb-3 no-print">
-        <a href="index.php?page=batches" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
-            <i class="bi bi-arrow-left"></i>
-            <span>Quay lại Quản lý Lô</span>
-        </a>
-        <button type="button" class="btn btn-primary btn-sm px-4 fw-semibold d-inline-flex align-items-center gap-1" onclick="window.print()">
-            <i class="bi bi-printer-fill"></i>
-            <span>In biên bản / Lưu PDF</span>
-        </button>
+        <div class="d-flex gap-2">
+            <a href="index.php?page=batch_detail&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+                <i class="bi bi-arrow-left"></i>
+                <span>Quay lại QMS Lô</span>
+            </a>
+            <a href="index.php?page=batches" class="btn btn-outline-secondary btn-sm">Danh sách Lô</a>
+        </div>
+        <?php if ($coaEligible): ?>
+            <button type="button" class="btn btn-success btn-sm px-4 fw-semibold d-inline-flex align-items-center gap-1" onclick="window.print()">
+                <i class="bi bi-printer-fill"></i>
+                <span>In Chứng nhận CoA / CoC (PDF)</span>
+            </button>
+        <?php else: ?>
+            <span class="btn btn-danger btn-sm disabled px-3 fw-semibold">
+                <i class="bi bi-lock-fill me-1"></i> Khóa phát hành CoA / CoC
+            </span>
+        <?php endif; ?>
     </div>
 
+    <?php if (!$coaEligible): ?>
+        <div class="qc-card border-danger shadow-sm">
+            <div class="qc-card-header bg-danger text-white">
+                <h2 class="qc-card-title text-white mb-0">
+                    <i class="bi bi-shield-lock-fill me-1"></i>
+                    <span>CỔNG CHẶN XUẤT XƯỞNG B2B (CoA / CoC RELEASE GATE BLOCKED)</span>
+                </h2>
+            </div>
+            <div class="qc-card-body p-4">
+                <p class="fw-semibold text-danger mb-2">
+                    Hệ thống QMS đã chặn phát hành Giấy chứng nhận chất lượng xuất xưởng (CoA / CoC) cho lô <code class="font-mono"><?= htmlspecialchars((string)$batch['batch_no'], ENT_QUOTES, 'UTF-8') ?></code> vì chưa thỏa mãn điều kiện pháp lý B2B:
+                </p>
+                <ul class="small mb-3">
+                    <?php foreach (($coaGate['reasons'] ?? []) as $rsn): ?>
+                        <li class="mb-1 text-danger fw-semibold"><?= htmlspecialchars((string)$rsn, ENT_QUOTES, 'UTF-8') ?></li>
+                    <?php endforeach; ?>
+                </ul>
+
+                <?php if (!empty($coaGate['open_ncrs'])): ?>
+                    <div class="p-3 border rounded-3 mb-3" style="background: rgba(220,38,38,0.05);">
+                        <div class="small fw-bold mb-2">Danh sách hồ sơ NCR đang mở trên lô này (bắt buộc xử lý &amp; ký đóng trước khi cấp CoA):</div>
+                        <?php foreach ($coaGate['open_ncrs'] as $oncr): ?>
+                            <div class="d-flex justify-content-between align-items-center small border-bottom py-1">
+                                <span>
+                                    <code class="font-mono fw-bold"><?= htmlspecialchars((string)$oncr['ncr_no'], ENT_QUOTES, 'UTF-8') ?></code>
+                                    · <?= htmlspecialchars((string)$oncr['title'], ENT_QUOTES, 'UTF-8') ?>
+                                    (<span class="text-danger font-mono"><?= htmlspecialchars((string)$oncr['status'], ENT_QUOTES, 'UTF-8') ?></span> · MRB: <code><?= htmlspecialchars((string)$oncr['disposition'], ENT_QUOTES, 'UTF-8') ?></code>)
+                                </span>
+                                <a href="index.php?page=ncr" class="btn btn-outline-danger btn-sm py-0 px-2">Xử lý NCR &rarr;</a>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="index.php?page=batch_detail&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" class="btn btn-primary btn-sm fw-semibold">
+                        <i class="bi bi-pen me-1"></i>Tới trang QMS Lô để ký duyệt RELEASED
+                    </a>
+                    <a href="index.php?page=ncr" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-clipboard2-pulse me-1"></i>Quản lý &amp; Đóng NCR
+                    </a>
+                    <a href="index.php?page=suppliers" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-truck me-1"></i>Kiểm tra Nhà cung cấp (IQC)
+                    </a>
+                </div>
+            </div>
+        </div>
+    <?php else: ?>
     <div class="qc-card">
         <div class="qc-card-body p-4 p-md-5">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 border-bottom pb-3 mb-4">
                 <div>
-                    <div class="page-eyebrow mb-1">Phát hiện Khuyết tật Bề mặt QC</div>
-                    <h1 class="h4 fw-bold mb-1">BIÊN BẢN NGHIỆM THU CHẤT LƯỢNG LÔ SẢN XUẤT</h1>
-                    <div class="text-muted small">Đề tài 23 (FIT4111) · Kiểm định tự động YOLOv8</div>
+                    <div class="page-eyebrow mb-1">CERTIFICATE OF ANALYSIS &amp; CONFORMANCE (CoA / CoC)</div>
+                    <h1 class="h4 fw-bold mb-1">GIẤY CHỨNG NHẬN CHẤT LƯỢNG LÔ XUẤT XƯỞNG (B2B CoA / CoC)</h1>
+                    <div class="text-muted small"> Xác thực tự động QMS · 0 Open NCR · Đã phê duyệt RELEASED</div>
                 </div>
                 <div class="text-md-end font-mono">
-                    <div class="fw-bold">Mã lô: <?= htmlspecialchars((string)$batch['batch_no'], ENT_QUOTES, 'UTF-8') ?></div>
-                    <div class="small text-muted">Ngày in: <?= date('d/m/Y H:i') ?></div>
+                    <div class="fw-bold">Số lô: <?= htmlspecialchars((string)$batch['batch_no'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="small text-muted">Số PO: <?= htmlspecialchars((string)($batch['po_number'] ?: 'N/A'), ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="small text-muted">Cấp lúc: <?= htmlspecialchars((string)($batch['coa_issued_at'] ?? date('Y-m-d H:i:s')), ENT_QUOTES, 'UTF-8') ?></div>
+                </div>
+            </div>
+
+            <div class="p-3 rounded-3 border mb-4 small" style="background: var(--qc-surface-subtle);">
+                <div class="row g-2">
+                    <div class="col-md-4"><strong>Nhà cung cấp phôi (IQC):</strong> <?= htmlspecialchars((string)($batch['supplier_name'] ?: 'Nội bộ'), ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="col-md-4"><strong>Mã cuộn phôi (Material Lot):</strong> <code class="font-mono"><?= htmlspecialchars((string)($batch['material_lot'] ?: 'N/A'), ENT_QUOTES, 'UTF-8') ?></code></div>
+                    <div class="col-md-4"><strong>Kiểm soát NCR tồn đọng:</strong> <span class="text-success fw-bold font-mono">0 OPEN NCR (VERIFIED)</span></div>
                 </div>
             </div>
 
@@ -159,18 +229,34 @@ $batchStatus = (string)($batch['status'] ?? 'IN_PROGRESS');
                 </table>
             </div>
 
+            <?php if (!empty($coaSignature)): ?>
+                <div class="p-3 rounded-3 border mt-4 small font-mono" style="background: var(--qc-surface-subtle);">
+                    <div class="fw-bold text-success mb-1"><i class="bi bi-patch-check-fill me-1"></i>DẤU XÁC THỰC B2B HMAC-SHA256 &amp; CHỮ KÝ ĐIỆN TỬ (E-SIGNATURE):</div>
+                    <div class="text-break">CoA HMAC-SHA256: <strong><?= htmlspecialchars((string)$coaSignature, ENT_QUOTES, 'UTF-8') ?></strong></div>
+                    <?php foreach ($approvals as $ap): ?>
+                        <div class="text-muted mt-1">
+                            &bull; [<?= htmlspecialchars((string)$ap['approval_type'], ENT_QUOTES, 'UTF-8') ?>]
+                            Ký bởi <strong><?= htmlspecialchars((string)($ap['approver_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
+                            lúc <?= htmlspecialchars((string)$ap['signed_at'], ENT_QUOTES, 'UTF-8') ?>
+                            · Hash: <code><?= htmlspecialchars(substr((string)($ap['signature_hash'] ?? ''), 0, 20), ENT_QUOTES, 'UTF-8') ?>...</code>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
             <div class="row text-center mt-5 pt-3 small">
                 <div class="col-6">
-                    <div class="fw-bold">Nhân viên kiểm định (QC Operator)</div>
+                    <div class="fw-bold">Trưởng ca kiểm định (QC Lead)</div>
                     <div class="mt-5 text-muted">(Ký &amp; ghi rõ họ tên)</div>
                 </div>
                 <div class="col-6">
-                    <div class="fw-bold">Trưởng nhóm duyệt (QC Lead)</div>
-                    <div class="mt-5 text-muted">(Ký &amp; ghi rõ họ tên)</div>
+                    <div class="fw-bold">Giám đốc Chất lượng (QA Manager)</div>
+                    <div class="mt-5 text-muted">(Ký phê duyệt CoA/CoC &amp; Đóng dấu)</div>
                 </div>
             </div>
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
 <?php

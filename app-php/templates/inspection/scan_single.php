@@ -32,6 +32,25 @@ $oldInput = $oldInput ?? [
     </div>
 </div>
 
+<?php if (!empty($stationGate) && empty($stationGate['allowed'])): ?>
+    <div class="alert alert-warning border-warning shadow-sm d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <i class="bi bi-shield-lock-fill me-1"></i>
+            <strong>Cổng kiểm soát Ca sản xuất:</strong> <?= htmlspecialchars((string)$stationGate['reason'], ENT_QUOTES, 'UTF-8') ?>
+        </div>
+        <a href="index.php?page=shifts" class="btn btn-warning btn-sm fw-semibold">Mở Vận hành Ca &amp; Test Golden Sample</a>
+    </div>
+<?php elseif (!empty($stationGate['shift'])): ?>
+    <div class="alert alert-success py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <i class="bi bi-check-circle-fill me-1"></i>
+            Trạm sẵn sàng (<strong>STATION_READY</strong>) · Ca <code><?= htmlspecialchars((string)$stationGate['shift']['shift_code'], ENT_QUOTES, 'UTF-8') ?></code>
+            · Dây chuyền <code><?= htmlspecialchars((string)$stationGate['shift']['production_line'], ENT_QUOTES, 'UTF-8') ?></code> (Đã đạt Golden Sample OK + NG đầu ca)
+        </div>
+        <a href="index.php?page=shifts" class="small fw-semibold text-decoration-none">Quản lý Ca &rarr;</a>
+    </div>
+<?php endif; ?>
+
 <?php if (!empty($error)): ?>
     <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
         <i class="bi bi-exclamation-triangle-fill"></i>

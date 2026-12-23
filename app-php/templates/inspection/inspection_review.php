@@ -5,6 +5,9 @@ $normalizedDefects = $normalizedDefects ?? [];
 $defects = $defects ?? [];
 $history = $history ?? [];
 $hasResultImg = !empty($inspection['result_image']);
+$lockedShift = $lockedShift ?? null;
+$shiftAmendments = $shiftAmendments ?? [];
+$isShiftLocked = !empty($lockedShift);
 ?>
 
 <!-- Page Header -->
@@ -30,15 +33,22 @@ $hasResultImg = !empty($inspection['result_image']);
         </p>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <form method="POST" action="index.php?page=inspection_retry" class="m-0">
-            <?= \App\Services\SecurityHelper::csrfField() ?>
-            <input type="hidden" name="id" value="<?= (int)$inspection['id'] ?>">
-            <input type="hidden" name="confidence_threshold" value="<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>">
-            <button type="submit" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold" title="Quét lại ảnh gốc bằng mô hình AI hiện tại">
-                <i class="bi bi-arrow-repeat"></i>
-                <span>Chạy test lại AI</span>
-            </button>
-        </form>
+        <?php if ($isShiftLocked): ?>
+            <span class="btn btn-outline-danger btn-sm disabled d-inline-flex align-items-center gap-1 fw-semibold" title="Ca sản xuất đã khóa sổ, dữ liệu bị đóng băng">
+                <i class="bi bi-lock-fill"></i>
+                <span>Đã đóng băng (Shift Lock)</span>
+            </span>
+        <?php else: ?>
+            <form method="POST" action="index.php?page=inspection_retry" class="m-0">
+                <?= \App\Services\SecurityHelper::csrfField() ?>
+                <input type="hidden" name="id" value="<?= (int)$inspection['id'] ?>">
+                <input type="hidden" name="confidence_threshold" value="<?= htmlspecialchars((string)($defaultThreshold ?? '0.45'), ENT_QUOTES, 'UTF-8') ?>">
+                <button type="submit" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold" title="Quét lại ảnh gốc bằng mô hình AI hiện tại">
+                    <i class="bi bi-arrow-repeat"></i>
+                    <span>Chạy test lại AI</span>
+                </button>
+            </form>
+        <?php endif; ?>
         <a href="index.php?page=inspection_print&id=<?= (int)$inspection['id'] ?>" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
             <i class="bi bi-printer"></i>
             <span>In phiếu QC</span>
@@ -88,6 +98,24 @@ $hasResultImg = !empty($inspection['result_image']);
         <i class="bi bi-exclamation-triangle-fill"></i>
         <div><?= htmlspecialchars((string)$overrideError, ENT_QUOTES, 'UTF-8') ?></div>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
+    </div>
+<?php endif; ?>
+
+<?php if ($isShiftLocked): ?>
+    <div class="alert alert-danger border-danger shadow-sm mb-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div>
+                <div class="fw-bold"><i class="bi bi-lock-fill me-1"></i>HỒ SƠ ĐÃ ĐÓNG BĂNG DO KHÓA SỔ CA SẢN XUẤT (SHIFT LOCK)</div>
+                <div class="small mt-1">
+                    Hồ sơ này thuộc phiên ca <code class="font-mono"><?= htmlspecialchars((string)$lockedShift['shift_code'], ENT_QUOTES, 'UTF-8') ?></code>
+                    ngày <code class="font-mono"><?= htmlspecialchars((string)$lockedShift['shift_date'], ENT_QUOTES, 'UTF-8') ?></code>
+                    (Dây chuyền: <code><?= htmlspecialchars((string)$lockedShift['production_line'], ENT_QUOTES, 'UTF-8') ?></code>,
+                    Chữ ký khóa sổ: <code>#<?= htmlspecialchars(substr((string)($lockedShift['lock_signature_hash'] ?? ''), 0, 14), ENT_QUOTES, 'UTF-8') ?>...</code>).
+                    Mọi thao tác sửa trực tiếp hoặc chạy lại AI đều bị khóa. Để thay đổi kết luận, hãy lập <strong>Phiếu yêu cầu điều chỉnh (Amendment Request)</strong> ở cột bên phải để QA Manager ký số phê duyệt.
+                </div>
+            </div>
+            <a href="index.php?page=shifts" class="btn btn-outline-danger btn-sm fw-semibold">Xem Sổ Ca &amp; Bàn giao</a>
+        </div>
     </div>
 <?php endif; ?>
 
@@ -404,14 +432,18 @@ $hasResultImg = !empty($inspection['result_image']);
                                             <div class="text-muted"><?= number_format((int)$nd['area_px']) ?> px²</div>
                                         </td>
                                         <td class="text-end">
-                                            <form method="POST" action="index.php?page=inspection_detail&id=<?= (int)$inspection['id'] ?>" class="m-0">
-                                                <?= \App\Services\SecurityHelper::csrfField() ?>
-                                                <input type="hidden" name="toggle_fp_defect_id" value="<?= (int)$nd['id'] ?>">
-                                                <input type="hidden" name="new_fp_state" value="<?= !empty($nd['is_false_positive']) ? '0' : '1' ?>">
-                                                <button type="submit" class="btn btn-sm <?= !empty($nd['is_false_positive']) ? 'btn-secondary' : 'btn-outline-warning' ?>">
-                                                    <?= !empty($nd['is_false_positive']) ? 'Đã đánh dấu giả' : 'Đánh dấu giả' ?>
-                                                </button>
-                                            </form>
+                                            <?php if ($isShiftLocked): ?>
+                                                <span class="badge bg-secondary-subtle text-muted border font-mono"><i class="bi bi-lock-fill"></i> Đã khóa</span>
+                                            <?php else: ?>
+                                                <form method="POST" action="index.php?page=inspection_detail&id=<?= (int)$inspection['id'] ?>" class="m-0">
+                                                    <?= \App\Services\SecurityHelper::csrfField() ?>
+                                                    <input type="hidden" name="toggle_fp_defect_id" value="<?= (int)$nd['id'] ?>">
+                                                    <input type="hidden" name="new_fp_state" value="<?= !empty($nd['is_false_positive']) ? '0' : '1' ?>">
+                                                    <button type="submit" class="btn btn-sm <?= !empty($nd['is_false_positive']) ? 'btn-secondary' : 'btn-outline-warning' ?>">
+                                                        <?= !empty($nd['is_false_positive']) ? 'Đã đánh dấu giả' : 'Đánh dấu giả' ?>
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -514,8 +546,58 @@ $hasResultImg = !empty($inspection['result_image']);
         </div>
     </div>
 
-    <!-- Right Column: QC Override & Re-analyze Controls -->
+    <!-- Right Column: QC Override & Re-analyze Controls (or Shift Lock Amendment Request) -->
     <div class="col-lg-5">
+        <?php if ($isShiftLocked): ?>
+            <div class="qc-card mb-4" style="border-top: 3px solid var(--qc-defect);">
+                <div class="qc-card-header">
+                    <h2 class="qc-card-title">
+                        <i class="bi bi-file-earmark-lock2-fill text-danger"></i>
+                        <span>Lập Phiếu Yêu Cầu Điều Chỉnh (Amendment Request)</span>
+                    </h2>
+                </div>
+                <div class="qc-card-body">
+                    <p class="small text-muted mb-3">
+                        Ca sản xuất đã chốt sổ bàn giao nên không thể ghi đè trực tiếp. Phiếu điều chỉnh sẽ được gửi tới <strong>QA Manager</strong> ký số E-Signature phê duyệt tại trang <a href="index.php?page=shifts">Vận hành Ca</a>.
+                    </p>
+                    <form method="POST" action="index.php?page=inspection_detail&id=<?= (int)$inspection['id'] ?>">
+                        <?= \App\Services\SecurityHelper::csrfField() ?>
+                        <input type="hidden" name="create_shift_amendment" value="1">
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Kết quả đề xuất điều chỉnh sang:</label>
+                            <select name="proposed_status" class="form-select form-select-sm font-mono">
+                                <option value="OK" <?= ($inspection['final_status'] ?? '') !== 'OK' ? 'selected' : '' ?>>OK — Đạt chuẩn</option>
+                                <option value="DEFECT" <?= ($inspection['final_status'] ?? '') === 'OK' ? 'selected' : '' ?>>DEFECT — Không đạt / Có lỗi</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Lý do &amp; Bằng chứng yêu cầu điều chỉnh sau khóa ca <span class="text-danger">*</span></label>
+                            <textarea name="amendment_reason" class="form-control form-control-sm" rows="3" required placeholder="Nêu rõ căn cứ kỹ thuật / biên bản phúc tra cần QA Manager duyệt sửa sau khóa ca..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-danger btn-sm w-100 fw-semibold">
+                            <i class="bi bi-send-check me-1"></i> Gửi Phiếu Điều Chỉnh tới QA Manager
+                        </button>
+                    </form>
+
+                    <?php if (!empty($shiftAmendments)): ?>
+                        <hr>
+                        <div class="small fw-semibold mb-2">Lịch sử Phiếu điều chỉnh của hồ sơ này:</div>
+                        <?php foreach ($shiftAmendments as $am): ?>
+                            <div class="p-2 border rounded-2 mb-2 small">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span class="font-mono fw-bold">#AMEND-<?= (int)$am['id'] ?> (&rarr; <?= htmlspecialchars((string)$am['proposed_status'], ENT_QUOTES, 'UTF-8') ?>)</span>
+                                    <span class="status-pill <?= $am['status'] === 'APPROVED' ? 'status-ok' : ($am['status'] === 'REJECTED' ? 'status-defect' : 'status-pending') ?> font-mono"><?= htmlspecialchars((string)$am['status'], ENT_QUOTES, 'UTF-8') ?></span>
+                                </div>
+                                <div class="text-muted mt-1"><?= htmlspecialchars((string)$am['reason'], ENT_QUOTES, 'UTF-8') ?></div>
+                                <?php if (!empty($am['decision_comment'])): ?>
+                                    <div class="font-mono text-primary mt-1">QA Manager (<?= htmlspecialchars((string)($am['decider_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?>): <?= htmlspecialchars((string)$am['decision_comment'], ENT_QUOTES, 'UTF-8') ?></div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php else: ?>
         <div class="qc-card qc-inspector mb-4" style="border-top: 3px solid var(--qc-accent);">
             <div class="qc-card-header">
                 <h2 class="qc-card-title">
@@ -702,6 +784,7 @@ $hasResultImg = !empty($inspection['result_image']);
                 </form>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 </div>
 

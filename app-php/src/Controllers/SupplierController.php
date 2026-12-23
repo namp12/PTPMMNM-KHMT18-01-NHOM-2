@@ -75,21 +75,39 @@ class SupplierController
 
     public function getSupplierScorecards(): array
     {
-        $rows = $this->db->query("
-            SELECT s.*,
-                   COUNT(DISTINCT pb.id) AS total_batches,
-                   SUM(CASE WHEN pb.status = 'HOLD' THEN 1 ELSE 0 END) AS hold_batches,
-                   COUNT(i.id) AS total_inspected,
-                   SUM(CASE WHEN i.final_status = 'DEFECT' THEN 1 ELSE 0 END) AS defect_items,
-                   (SELECT COUNT(*) FROM nonconformances n
-                    INNER JOIN production_batches pb2 ON pb2.batch_no = n.batch_no
-                    WHERE pb2.supplier_name = s.supplier_name AND n.disposition = 'RETURN_TO_VENDOR') AS rtv_ncr_count
-            FROM suppliers s
-            LEFT JOIN production_batches pb ON pb.supplier_name = s.supplier_name
-            LEFT JOIN inspections i ON i.batch_no = pb.batch_no
-            GROUP BY s.id
-            ORDER BY s.supplier_code ASC
-        ")->fetchAll();
+        try {
+            $rows = $this->db->query("
+                SELECT s.*,
+                       COUNT(DISTINCT pb.id) AS total_batches,
+                       SUM(CASE WHEN pb.status = 'HOLD' THEN 1 ELSE 0 END) AS hold_batches,
+                       COUNT(i.id) AS total_inspected,
+                       SUM(CASE WHEN i.final_status = 'DEFECT' THEN 1 ELSE 0 END) AS defect_items,
+                       (SELECT COUNT(*) FROM nonconformances n
+                        INNER JOIN production_batches pb2 ON pb2.batch_no = n.batch_no
+                        WHERE (pb2.supplier_id = s.id OR pb2.supplier_name = s.supplier_name) AND n.disposition = 'RETURN_TO_VENDOR') AS rtv_ncr_count
+                FROM suppliers s
+                LEFT JOIN production_batches pb ON (pb.supplier_id = s.id OR pb.supplier_name = s.supplier_name)
+                LEFT JOIN inspections i ON i.batch_no = pb.batch_no
+                GROUP BY s.id
+                ORDER BY s.supplier_code ASC
+            ")->fetchAll();
+        } catch (\Throwable $e) {
+            $rows = $this->db->query("
+                SELECT s.*,
+                       COUNT(DISTINCT pb.id) AS total_batches,
+                       SUM(CASE WHEN pb.status = 'HOLD' THEN 1 ELSE 0 END) AS hold_batches,
+                       COUNT(i.id) AS total_inspected,
+                       SUM(CASE WHEN i.final_status = 'DEFECT' THEN 1 ELSE 0 END) AS defect_items,
+                       (SELECT COUNT(*) FROM nonconformances n
+                        INNER JOIN production_batches pb2 ON pb2.batch_no = n.batch_no
+                        WHERE pb2.supplier_name = s.supplier_name AND n.disposition = 'RETURN_TO_VENDOR') AS rtv_ncr_count
+                FROM suppliers s
+                LEFT JOIN production_batches pb ON pb.supplier_name = s.supplier_name
+                LEFT JOIN inspections i ON i.batch_no = pb.batch_no
+                GROUP BY s.id
+                ORDER BY s.supplier_code ASC
+            ")->fetchAll();
+        }
 
         foreach ($rows as &$r) {
             $insp = (int)($r['total_inspected'] ?? 0);

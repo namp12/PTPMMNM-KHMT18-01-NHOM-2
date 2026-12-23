@@ -142,7 +142,17 @@ class ProductModel
             ':model_version'  => $data['model_version'] ?? 'yolov8n-surface-v1'
         ]);
 
-        return (int)$this->db->lastInsertId();
+        $newId = (int)$this->db->lastInsertId();
+        if (!empty($data['shift_session_id']) && $newId > 0) {
+            try {
+                $this->db->prepare('UPDATE inspections SET shift_session_id = :sid WHERE id = :id')
+                    ->execute([':sid' => (int)$data['shift_session_id'], ':id' => $newId]);
+            } catch (\Throwable $e) {
+                // Cột shift_session_id có thể chưa migrate ở môi trường cũ
+            }
+        }
+
+        return $newId;
     }
 
     /**

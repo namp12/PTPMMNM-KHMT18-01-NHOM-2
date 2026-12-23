@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Models\BatchModel;
 use App\Models\StandardModel;
 use App\Services\ApprovalService;
+use App\Services\ImpactSimulatorService;
 use App\Services\SecurityHelper;
 
 class StandardController
@@ -21,6 +22,7 @@ class StandardController
         $user = AuthController::requireAuth();
         $message = null;
         $error = null;
+        $simulationReport = null;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
@@ -107,6 +109,32 @@ class StandardController
                     $this->standardModel->updateStatus($stdId, $targetStatus, (int)$user['id']);
                     $message = "Đã ký số E-Signature và chuyển tiêu chuẩn #{$stdId} sang trạng thái {$targetStatus} (Hash: " . substr((string)$esign['signature_hash'], 0, 12) . "...).";
                 }
+            } elseif (isset($_POST['run_impact_simulation'])) {
+                $simStdId = (int)($_POST['sim_standard_id'] ?? 0);
+                $baseStd = $simStdId > 0 ? $this->standardModel->getById($simStdId) : null;
+                $candidate = $baseStd ?: [
+                    'standard_code'         => 'SIM-CANDIDATE',
+                    'product_pattern'       => '*',
+                    'rules'                 => [],
+                ];
+                if (isset($_POST['sim_max_defect_count']) && $_POST['sim_max_defect_count'] !== '') {
+                    $candidate['max_defect_count'] = max(0, (int)$_POST['sim_max_defect_count']);
+                }
+                if (isset($_POST['sim_max_area_pct']) && $_POST['sim_max_area_pct'] !== '') {
+                    $candidate['max_defect_area_pct'] = max(0.05, (float)$_POST['sim_max_area_pct']);
+                }
+                if (isset($_POST['sim_min_review_conf']) && $_POST['sim_min_review_conf'] !== '') {
+                    $candidate['min_review_confidence'] = max(0.05, min(0.99, (float)$_POST['sim_min_review_conf']));
+                }
+                if (isset($_POST['sim_auto_pass_conf']) && $_POST['sim_auto_pass_conf'] !== '') {
+                    $candidate['auto_pass_confidence'] = max(0.05, min(0.99, (float)$_POST['sim_auto_pass_conf']));
+                }
+                $aiCutoff = (isset($_POST['sim_ai_threshold']) && is_numeric($_POST['sim_ai_threshold']))
+                    ? (float)$_POST['sim_ai_threshold']
+                    : 0.45;
+                $sampleLim = max(20, min(500, (int)($_POST['sim_sample_limit'] ?? 200)));
+                $simulationReport = ImpactSimulatorService::simulate($candidate, $aiCutoff, $sampleLim);
+                SecurityHelper::logSecurityEvent('IMPACT_SIMULATION_RUN', "std={$candidate['standard_code']} ai_thr={$aiCutoff}");
             }
         }
 

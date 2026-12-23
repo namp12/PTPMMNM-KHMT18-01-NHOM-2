@@ -69,12 +69,27 @@ class BatchModel
             ORDER BY pb.created_at DESC
         ");
         $rows = $stmt->fetchAll();
+        $openNcrMap = [];
+        try {
+            $ncrRows = $this->db->query("SELECT batch_no, COUNT(*) AS cnt FROM nonconformances WHERE batch_no IS NOT NULL AND status <> 'CLOSED' GROUP BY batch_no")->fetchAll();
+            foreach ($ncrRows as $nr) {
+                $openNcrMap[(string)$nr['batch_no']] = (int)$nr['cnt'];
+            }
+        } catch (\Throwable $e) {
+        }
+
         foreach ($rows as &$row) {
             $position = $this->getPositionStats((string)$row['batch_no']);
             $unitCost = (float)($row['unit_cost_vnd'] ?? 150000);
             $reworkUnit = (float)($row['rework_unit_cost_vnd'] ?? 35000);
             $defCnt = (int)($row['defect_count'] ?? 0);
             $inspCnt = (int)($row['inspected_count'] ?? 0);
+            $openNcrs = $openNcrMap[(string)$row['batch_no']] ?? 0;
+            $row['open_ncr_count'] = $openNcrs;
+            $row['coa_eligible'] = ((string)($row['status'] ?? '') === 'RELEASED')
+                && $openNcrs === 0
+                && $inspCnt > 0
+                && (int)($row['pending_count'] ?? 0) === 0;
             $coq = [
                 'hold_value_vnd'  => ($row['status'] ?? '') === 'HOLD' ? ($inspCnt * $unitCost) : ($defCnt * $unitCost),
                 'rework_cost_vnd' => $defCnt * $reworkUnit,
@@ -146,6 +161,7 @@ class BatchModel
         ]);
 
         $id = (int)$this->db->lastInsertId();
+        $this->syncSupplierIdLink($id, $data['supplier_name'] ?? null, !empty($data['supplier_id']) ? (int)$data['supplier_id'] : null);
         $this->logBatchAudit(
             (string)$data['batch_no'],
             'BATCH_CREATED',
@@ -234,6 +250,7 @@ class BatchModel
             $params[':' . $k] = $v;
         }
         $upd->execute($params);
+        $this->syncSupplierIdLink($id, $newSnapshot['supplier_name'], !empty($data['supplier_id']) ? (int)$data['supplier_id'] : null);
 
         $this->logBatchAudit((string)$current['batch_no'], 'BATCH_METADATA_EDITED', $oldSnapshot, $newSnapshot, $reason, $actorId);
         return ['success' => true];
@@ -300,7 +317,173 @@ class BatchModel
             $actorId
         );
 
+        if ($prev !== $newStatus) {
+            if ($newStatus === 'HOLD') {
+                \App\Services\OutboxService::enqueue('WMS_WAREHOUSE', 'WMS_LOT_HOLD_LOCK', $batchNo, [
+                    'batch_no'         => $batchNo,
+                    'previous_status'  => $prev,
+                    'new_status'       => 'HOLD',
+                    'warehouse_action' => 'BLOCK_OUTBOUND_PICKING_AND_SHIPPING',
+                    'reason'           => $reason ?: 'Tạm giữ lô QC',
+                ]);
+            } elseif (in_array($newStatus, ['RELEASED', 'PARTIAL_RELEASE'], true)) {
+                \App\Services\OutboxService::enqueue('WMS_WAREHOUSE', 'WMS_FG_RECEIPT_RELEASE', $batchNo, [
+                    'batch_no'         => $batchNo,
+                    'previous_status'  => $prev,
+                    'release_mode'     => $newStatus,
+                    'warehouse_action' => 'ALLOW_FINISHED_GOODS_PUTAWAY_AND_SHIP',
+                    'reason'           => $reason ?: 'Giải phóng lô nhập kho thành phẩm',
+                ]);
+            } elseif ($newStatus === 'CLOSED') {
+                \App\Services\OutboxService::enqueue('SAP_ERP', 'ERP_BATCH_ORDER_CLOSE', $batchNo, [
+                    'batch_no' => $batchNo,
+                    'status'   => 'CLOSED',
+                    'reason'   => $reason ?: 'Chốt sổ lệnh sản xuất',
+                ]);
+            }
+        }
+
         return ['success' => true];
+    }
+
+    public function syncSupplierIdLink(int $batchId, ?string $supplierName, ?int $supplierId = null): void
+    {
+        if ($batchId <= 0) {
+            return;
+        }
+        try {
+            if ($supplierId !== null && $supplierId > 0) {
+                $sStmt = $this->db->prepare('SELECT id, supplier_name FROM suppliers WHERE id = :id LIMIT 1');
+                $sStmt->execute([':id' => $supplierId]);
+                $sRow = $sStmt->fetch();
+                if ($sRow) {
+                    $this->db->prepare('UPDATE production_batches SET supplier_id = :sid, supplier_name = :sname WHERE id = :bid')
+                        ->execute([':sid' => (int)$sRow['id'], ':sname' => (string)$sRow['supplier_name'], ':bid' => $batchId]);
+                    return;
+                }
+            }
+            $cleanName = trim((string)$supplierName);
+            if ($cleanName !== '') {
+                $sStmt = $this->db->prepare('SELECT id FROM suppliers WHERE supplier_name = :n OR supplier_code = :c LIMIT 1');
+                $sStmt->execute([':n' => $cleanName, ':c' => strtoupper($cleanName)]);
+                $foundId = $sStmt->fetchColumn();
+                if ($foundId) {
+                    $this->db->prepare('UPDATE production_batches SET supplier_id = :sid WHERE id = :bid')
+                        ->execute([':sid' => (int)$foundId, ':bid' => $batchId]);
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+    }
+
+    public function getSuppliersList(): array
+    {
+        try {
+            return $this->db->query('SELECT id, supplier_code, supplier_name, material_category, manual_status FROM suppliers ORDER BY supplier_code ASC')->fetchAll();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    public function checkCoaEligibility(string $batchNo): array
+    {
+        $batch = $this->getByBatchNo($batchNo);
+        if (!$batch) {
+            return ['eligible' => false, 'open_ncr_count' => 0, 'open_ncrs' => [], 'reasons' => ['Không tìm thấy lô sản xuất.']];
+        }
+
+        $reasons = [];
+        $status = (string)($batch['status'] ?? '');
+        if ($status !== 'RELEASED') {
+            $reasons[] = "Trạng thái lô hiện tại là '{$status}' — bắt buộc phải được ký phê duyệt sang 'RELEASED' trước khi xuất CoA/CoC.";
+        }
+
+        $inspected = (int)($batch['inspected_count'] ?? 0);
+        $pending = (int)($batch['pending_count'] ?? 0);
+        if ($inspected <= 0) {
+            $reasons[] = 'Lô chưa có sản phẩm nào được kiểm định chất lượng.';
+        }
+        if ($pending > 0) {
+            $reasons[] = "Còn {$pending} mẫu đang ở trạng thái PENDING (chưa có kết luận QC cuối cùng).";
+        }
+
+        $openNcrs = [];
+        try {
+            $nStmt = $this->db->prepare("
+                SELECT id, ncr_no, title, severity, status, disposition
+                FROM nonconformances
+                WHERE batch_no = :bno AND status <> 'CLOSED'
+                ORDER BY id DESC
+            ");
+            $nStmt->execute([':bno' => $batchNo]);
+            $openNcrs = $nStmt->fetchAll();
+        } catch (\Throwable $e) {
+        }
+
+        $openNcrCount = count($openNcrs);
+        if ($openNcrCount > 0) {
+            $reasons[] = "Đang còn {$openNcrCount} hồ sơ sự cố không phù hợp (NCR) chưa đóng — hệ thống khóa cứng nút phát hành CoA/CoC theo quy chuẩn B2B!";
+        }
+
+        if (!empty($batch['supplier_name'])) {
+            try {
+                $supStmt = $this->db->prepare('SELECT manual_status FROM suppliers WHERE supplier_name = :n LIMIT 1');
+                $supStmt->execute([':n' => (string)$batch['supplier_name']]);
+                $supSt = $supStmt->fetchColumn();
+                if ($supSt === 'BLACKLIST') {
+                    $reasons[] = "Nhà cung cấp phôi '{$batch['supplier_name']}' đang nằm trong danh sách BLACKLIST IQC — cần QA Manager thẩm định trước khi cấp CoA.";
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return [
+            'eligible'       => empty($reasons),
+            'open_ncr_count' => $openNcrCount,
+            'open_ncrs'      => $openNcrs,
+            'reasons'        => $reasons,
+        ];
+    }
+
+    public function issueCoaCertificate(string $batchNo, ?int $actorId = null): string
+    {
+        $batch = $this->getByBatchNo($batchNo) ?: ['batch_no' => $batchNo];
+        $secret = trim((string)(getenv('CERT_SIGNING_SECRET') ?: getenv('OUTBOX_HMAC_SECRET') ?: 'qms-coa-b2b-hmac-2026'));
+        $canonical = implode('|', [
+            'COA-V2',
+            (string)($batch['batch_no'] ?? $batchNo),
+            (string)($batch['po_number'] ?? ''),
+            (string)($batch['material_lot'] ?? ''),
+            (string)($batch['supplier_name'] ?? ''),
+            (string)($batch['inspected_count'] ?? 0),
+            (string)($batch['ok_count'] ?? 0),
+            (string)($batch['defect_count'] ?? 0),
+        ]);
+        $sig = hash_hmac('sha256', $canonical, $secret);
+
+        try {
+            $this->db->prepare('UPDATE production_batches SET coa_issued_at = COALESCE(coa_issued_at, NOW()), coa_signature_hash = :sig WHERE batch_no = :bno')
+                ->execute([':sig' => $sig, ':bno' => $batchNo]);
+        } catch (\Throwable $e) {
+            try {
+                $this->db->prepare('UPDATE production_batches SET coa_issued_at = COALESCE(coa_issued_at, NOW()) WHERE batch_no = :bno')
+                    ->execute([':bno' => $batchNo]);
+            } catch (\Throwable $e2) {
+            }
+        }
+
+        if (empty($batch['coa_issued_at'])) {
+            $this->logBatchAudit($batchNo, 'COA_CERTIFICATE_ISSUED', null, ['coa_signature_hash' => substr($sig, 0, 16)], 'Phát hành chứng nhận CoA/CoC B2B xuất xưởng', $actorId);
+            \App\Services\OutboxService::enqueue('SAP_ERP', 'B2B_COA_CERTIFICATE_ISSUED', $batchNo, [
+                'batch_no'        => $batchNo,
+                'po_number'       => $batch['po_number'] ?? null,
+                'material_lot'    => $batch['material_lot'] ?? null,
+                'supplier_name'   => $batch['supplier_name'] ?? null,
+                'coa_hmac_sha256' => $sig,
+            ]);
+        }
+
+        return $sig;
     }
 
     /**

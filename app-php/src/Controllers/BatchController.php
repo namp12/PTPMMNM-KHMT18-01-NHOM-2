@@ -192,6 +192,7 @@ class BatchController
         }
 
         $batches = $this->batchModel->getAllWithStats();
+        $suppliersList = $this->batchModel->getSuppliersList();
         $unassignedStats = $this->batchModel->getUnassignedInspectionStats();
         $defectCatalog = $this->batchModel->getDefectCatalog();
         $assignableUsers = $this->batchModel->getAssignableUsers();
@@ -330,17 +331,19 @@ class BatchController
         $batchHeatmap = $productModel->getSpatialDefectHeatmap(8, 6, $batchNo);
         $globalHeatmap = $productModel->getSpatialDefectHeatmap(8, 6, null);
         $standards = (new StandardModel())->getAll();
+        $suppliersList = $this->batchModel->getSuppliersList();
+        $coaEligibility = $this->batchModel->checkCoaEligibility($batchNo);
         $approvals = ApprovalService::getApprovalsForEntity('BATCH', (int)$batch['id']);
 
         require __DIR__ . '/../../templates/batch/batch_detail.php';
     }
 
     /**
-     * In biên bản nghiệm thu chất lượng cho cả Lô sản xuất (CoA / CoC)
+     * In biên bản nghiệm thu chất lượng / Chứng nhận CoA - CoC B2B cho Lô sản xuất (kèm cổng chặn CoA Gate)
      */
     public function printBatchReport(): void
     {
-        AuthController::requireAuth();
+        $user = AuthController::requireAuth();
         $batchNo = trim($_GET['batch_no'] ?? '');
         if ($batchNo === '') {
             header('Location: index.php?page=batches');
@@ -351,6 +354,14 @@ class BatchController
         if (!$batch) {
             header('Location: index.php?page=batches');
             exit;
+        }
+
+        $coaGate = $this->batchModel->checkCoaEligibility($batchNo);
+        $coaSignature = null;
+        $approvals = ApprovalService::getApprovalsForEntity('BATCH', (int)$batch['id']);
+        if (!empty($coaGate['eligible'])) {
+            $coaSignature = $this->batchModel->issueCoaCertificate($batchNo, (int)$user['id']);
+            $batch = $this->batchModel->getByBatchNo($batchNo) ?: $batch;
         }
 
         $productModel = new ProductModel();

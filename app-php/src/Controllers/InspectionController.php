@@ -6,7 +6,9 @@ use App\Models\ProductModel;
 use App\Models\HistoryModel;
 use App\Models\BatchModel;
 use App\Models\ModelRegistryModel;
+use App\Models\ShiftModel;
 use App\Services\DefectTranslator;
+use App\Services\OcapService;
 use App\Services\PythonAiClient;
 use App\Services\SecurityHelper;
 
@@ -166,6 +168,28 @@ class InspectionController
             exit;
         }
 
+        $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null);
+        if (!$stationGate['allowed']) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => $stationGate['reason']], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $andonStop = OcapService::findActiveAndonStop($batchNo ?: null);
+        if ($andonStop !== null) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => "ANDON DỪNG CHUYỀN ({$andonStop['alert_code']}): {$andonStop['details']}"], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $incomingSha = @hash_file('sha256', (string)$_FILES['surface_image']['tmp_name']) ?: '';
+        $dupBlock = OcapService::checkDuplicateSha256BeforeScan($incomingSha, $batchNo ?: null, (int)$user['id'], false);
+        if ($dupBlock !== null) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => $dupBlock['reason']], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw(
             $_FILES['surface_image']['tmp_name'],
             (string)$uploadValidation['ext'],
@@ -188,6 +212,7 @@ class InspectionController
         $inspectionId = $this->productModel->create([
             'product_code'     => $productCode,
             'batch_no'         => $batchNo ?: null,
+            'shift_session_id' => $stationGate['shift']['id'] ?? null,
             'original_image'   => $storedRaw['ref'],
             'raw_image_sha256' => $storedRaw['sha256'],
             'operator_id'      => $user['id'],
@@ -384,6 +409,18 @@ class InspectionController
                     $error = 'Vui lòng kiểm tra lại các trường thông tin được đánh dấu bên dưới.';
                 } else {
                     $file = $_FILES['surface_image'];
+                    $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null);
+                    $andonStop = OcapService::findActiveAndonStop($batchNo ?: null);
+                    $incomingSha = @hash_file('sha256', (string)$file['tmp_name']) ?: '';
+                    $dupBlock = OcapService::checkDuplicateSha256BeforeScan($incomingSha, $batchNo ?: null, (int)$user['id'], $reworkOfId > 0);
+
+                    if (!$stationGate['allowed']) {
+                        $error = $stationGate['reason'];
+                    } elseif ($andonStop !== null) {
+                        $error = "Lệnh dừng chuyền đỏ đang kích hoạt ({$andonStop['alert_code']}): {$andonStop['details']} — Trưởng ca phải xác nhận khắc phục tại trang Vận hành Ca & Andon trước khi quét tiếp!";
+                    } elseif ($dupBlock !== null) {
+                        $error = $dupBlock['reason'];
+                    } else {
                     $safeExt = (string)$uploadValidation['ext'];
                     $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw($file['tmp_name'], $safeExt, 'img');
 
@@ -420,6 +457,7 @@ class InspectionController
                             $inspectionId = $this->productModel->create([
                                 'product_code'            => $productCode,
                                 'batch_no'                => $batchNo,
+                                'shift_session_id'        => $stationGate['shift']['id'] ?? null,
                                 'original_image'          => $relativePath,
                                 'raw_image_sha256'        => $storedRaw['sha256'],
                                 'rework_of_inspection_id' => $reworkOfId > 0 ? $reworkOfId : null,
@@ -464,12 +502,14 @@ class InspectionController
                     } else {
                         $error = 'Không thể lưu tệp ảnh tải lên máy chủ.';
                     }
+                    }
                 }
             }
         }
 
         $batchModel = new BatchModel();
         $activeBatches = $batchModel->getActiveBatchCodes();
+        $stationGate = $stationGate ?? (new ShiftModel())->checkStationGate($oldInput['batch_no'] ?: null);
 
         require __DIR__ . '/../../templates/inspection/scan_single.php';
     }
@@ -518,6 +558,28 @@ class InspectionController
             exit;
         }
 
+        $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null);
+        if (!$stationGate['allowed']) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'filename' => $fileInput['name'] ?? 'unknown', 'product_code' => $productCode, 'error' => $stationGate['reason']], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $andonStop = OcapService::findActiveAndonStop($batchNo ?: null);
+        if ($andonStop !== null) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'filename' => $fileInput['name'] ?? 'unknown', 'product_code' => $productCode, 'error' => "ANDON DỪNG CHUYỀN ({$andonStop['alert_code']}): {$andonStop['details']}"], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $incomingSha = @hash_file('sha256', (string)$fileInput['tmp_name']) ?: '';
+        $dupBlock = OcapService::checkDuplicateSha256BeforeScan($incomingSha, $batchNo ?: null, (int)$user['id'], false);
+        if ($dupBlock !== null) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'filename' => $fileInput['name'] ?? 'unknown', 'product_code' => $productCode, 'error' => $dupBlock['reason']], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         if ($batchNo !== '') {
             (new BatchModel())->ensureBatchExists($batchNo, [
                 'batch_name'        => $batchName,
@@ -535,28 +597,15 @@ class InspectionController
         }
 
         $duplicateCode = null;
-        if ($batchNo !== '') {
-            try {
-                $dupStmt = \App\Config\Database::getConnection()->prepare(
-                    'SELECT product_code FROM inspections WHERE batch_no = :bno AND raw_image_sha256 = :sha LIMIT 1'
-                );
-                $dupStmt->execute([':bno' => $batchNo, ':sha' => $storedRaw['sha256']]);
-                $dup = $dupStmt->fetchColumn();
-                if (is_string($dup) && $dup !== '') {
-                    $duplicateCode = $dup;
-                }
-            } catch (\Throwable $e) {
-            }
-        }
-
         $origName = basename((string)($fileInput['name'] ?? 'image'));
         $inspectionId = $this->productModel->create([
             'product_code'     => $productCode,
             'batch_no'         => $batchNo !== '' ? $batchNo : null,
+            'shift_session_id' => $stationGate['shift']['id'] ?? null,
             'original_image'   => $storedRaw['ref'],
             'raw_image_sha256' => $storedRaw['sha256'],
             'operator_id'      => (int)$user['id'],
-            'operator_note'    => "Quét đa ảnh từ tệp: {$origName}" . ($duplicateCode ? " [Cảnh báo trùng SHA-256 với {$duplicateCode}]" : ''),
+            'operator_note'    => "Quét đa ảnh từ tệp: {$origName}",
         ]);
 
         $this->historyModel->log(
@@ -727,6 +776,14 @@ class InspectionController
                         $error = 'Chế độ tải ZIP đồng bộ hỗ trợ tối đa 50 ảnh/lượt (hãy dùng Hàng đợi Quét Đa ảnh trên giao diện để quét 100+ ảnh).';
                     }
 
+                    $stationGateBatch = (new ShiftModel())->checkStationGate($batchNo ?: null);
+                    $andonStopBatch = OcapService::findActiveAndonStop($batchNo ?: null);
+                    if ($error === null && !$stationGateBatch['allowed']) {
+                        $error = $stationGateBatch['reason'];
+                    } elseif ($error === null && $andonStopBatch !== null) {
+                        $error = "ANDON DỪNG CHUYỀN ({$andonStopBatch['alert_code']}): {$andonStopBatch['details']}";
+                    }
+
                     if ($error === null) {
                         if ($batchNo !== '') {
                             $batchModel->ensureBatchExists($batchNo, [
@@ -752,6 +809,19 @@ class InspectionController
                                 continue;
                             }
 
+                            $incomingSha = @hash_file('sha256', (string)$singleFile['tmp_name']) ?: '';
+                            $dupBlock = OcapService::checkDuplicateSha256BeforeScan($incomingSha, $batchNo ?: null, (int)$user['id'], false);
+                            if ($dupBlock !== null) {
+                                $batchResults[] = [
+                                    'filename'     => $singleFile['name'],
+                                    'product_code' => $productCode,
+                                    'status'       => 'BLOCKED_ANTI_BYPASS',
+                                    'id'           => null,
+                                    'note'         => $dupBlock['reason'],
+                                ];
+                                continue;
+                            }
+
                             $storedRaw = \App\Services\EvidenceStorage::storeUploadedRaw($singleFile['tmp_name'], (string)$validation['ext'], 'batch');
                             if ($storedRaw === null) {
                                 $batchResults[] = [
@@ -767,6 +837,7 @@ class InspectionController
                             $inspectionId = $this->productModel->create([
                                 'product_code'     => $productCode,
                                 'batch_no'         => $batchNo ?: null,
+                                'shift_session_id' => $stationGateBatch['shift']['id'] ?? null,
                                 'original_image'   => $storedRaw['ref'],
                                 'raw_image_sha256' => $storedRaw['sha256'],
                                 'operator_id'      => $user['id'],
@@ -923,6 +994,17 @@ class InspectionController
             exit;
         }
 
+        $lockedShift = (new ShiftModel())->findLockedShiftForInspection($inspection);
+        if ($lockedShift !== null) {
+            $warn = "Hồ sơ thuộc ca {$lockedShift['shift_code']} ({$lockedShift['shift_date']}) đã Khóa sổ (Shift Lock) — không được chạy lại AI. Hãy lập Phiếu yêu cầu điều chỉnh (Amendment Request).";
+            if ($returnTo === 'queue') {
+                header('Location: index.php?page=inspection&warning=' . urlencode($warn));
+                exit;
+            }
+            header("Location: index.php?page=inspection_detail&id={$id}&warning=" . urlencode($warn));
+            exit;
+        }
+
         $imageAbsPath = \App\Services\EvidenceStorage::resolvePhysicalPath((string)($inspection['raw_storage_ref'] ?? $inspection['original_image'] ?? ''));
         if ($imageAbsPath === null) {
             header("Location: index.php?page=inspection_detail&id={$id}&warning=" . urlencode('Đường dẫn tệp ảnh gốc không hợp lệ.'));
@@ -1061,15 +1143,22 @@ class InspectionController
                 $triggeredByUserId
             );
 
+            $ocapTriggered = OcapService::evaluateAfterInspection(
+                $inspectionId,
+                $currentRow['batch_no'] ?? null,
+                $currentRow['raw_image_sha256'] ?? null
+            );
+
             $actionName = $triggeredByUserId ? 'AI_RETRY_SUCCESS' : 'AI_INFERRED';
             $viListText = !empty($viSummaryNames) ? (' [' . implode(', ', array_unique($viSummaryNames)) . ']') : '';
+            $ocapSuffix = !empty($ocapTriggered) ? (' · OCAP Triggered: ' . implode(',', $ocapTriggered)) : '';
             $this->historyModel->log(
                 $inspectionId,
                 $actionName,
                 $previousStatus,
                 $aiStatus,
                 $triggeredByUserId,
-                "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật{$viListText}, max conf: {$maxConf}) · QMS Verdict: {$qmsEval['verdict']}"
+                "AI ({$modelVersion}) phân loại: {$aiStatus} (Phát hiện {$defectCount} khuyết tật{$viListText}, max conf: {$maxConf}) · QMS Verdict: {$qmsEval['verdict']}{$ocapSuffix}"
             );
 
             return ['success' => true, 'error' => null];
@@ -1109,10 +1198,29 @@ class InspectionController
 
         $message = null;
         $overrideError = null;
+        $shiftModel = new ShiftModel();
+        $lockedShift = $shiftModel->findLockedShiftForInspection($inspection);
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
                 $overrideError = 'Phiên làm việc không hợp lệ (CSRF). Vui lòng tải lại trang trước khi lưu.';
+            } elseif (isset($_POST['create_shift_amendment'])) {
+                if ($lockedShift === null) {
+                    $overrideError = 'Ca sản xuất của hồ sơ này chưa khóa sổ, bạn có thể cập nhật trực tiếp.';
+                } else {
+                    $propSt = (string)($_POST['proposed_status'] ?? 'DEFECT');
+                    $amReason = mb_substr(trim((string)($_POST['amendment_reason'] ?? '')), 0, 2000);
+                    if (!in_array($propSt, ['OK', 'DEFECT'], true) || $amReason === '') {
+                        $overrideError = 'Vui lòng chọn kết luận đề xuất và nhập rõ lý do yêu cầu điều chỉnh sau khóa ca.';
+                    } else {
+                        $amId = $shiftModel->createAmendment((int)$lockedShift['id'], $id, $propSt, $amReason, (int)$user['id']);
+                        $this->historyModel->log($id, 'SHIFT_AMENDMENT_REQUESTED', $inspection['final_status'], $propSt, (int)$user['id'], "Lập phiếu điều chỉnh sau khóa ca #AMEND-{$amId}: {$amReason}");
+                        SecurityHelper::logSecurityEvent('SHIFT_AMENDMENT_REQUESTED', "amendment_id={$amId} inspection_id={$id}");
+                        $message = "Đã gửi Phiếu yêu cầu điều chỉnh #AMEND-{$amId} tới QA Manager phê duyệt!";
+                    }
+                }
+            } elseif ($lockedShift !== null && (isset($_POST['toggle_fp_defect_id']) || isset($_POST['manual_defect_code']) || isset($_POST['override_status']))) {
+                $overrideError = "Hồ sơ thuộc phiên ca {$lockedShift['shift_code']} ({$lockedShift['shift_date']}) đã Khóa sổ (Shift Lock) — mọi chỉnh sửa trực tiếp bị đóng băng. Vui lòng gửi Phiếu yêu cầu điều chỉnh (Amendment Request) cho QA Manager.";
             } elseif (isset($_POST['toggle_fp_defect_id'])) {
                 $defectId = (int)$_POST['toggle_fp_defect_id'];
                 $newFpState = ((int)($_POST['new_fp_state'] ?? 0)) === 1;
@@ -1208,7 +1316,13 @@ class InspectionController
                     $this->historyModel->log($id, 'LABEL_OVERRIDE', $prevStatus, $newStatus, (int)$user['id'], $reason);
                     SecurityHelper::logSecurityEvent('LABEL_OVERRIDE', "inspection_id={$id} {$prevStatus}->{$newStatus}");
 
-                    $message = "Đã cập nhật trạng thái kiểm định sang: {$newStatus}";
+                    $rubberStamped = false;
+                    if ($newStatus === 'OK') {
+                        $rubberStamped = OcapService::checkRubberStampOverride((int)$user['id'], $id, $inspection['batch_no'] ?? null);
+                    }
+
+                    $message = "Đã cập nhật trạng thái kiểm định sang: {$newStatus}"
+                        . ($rubberStamped ? ' — [CẢNH BÁO ANTI-BYPASS: Phát hiện tốc độ duyệt OK hàng loạt bất thường (Rubber-Stamping), đã ghi nhận cảnh báo vào sổ OCAP!]' : '');
                     $inspection = $this->productModel->getById($id);
                 }
             }
@@ -1226,6 +1340,7 @@ class InspectionController
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
         $ncrOpenUrl = 'index.php?page=ncr&inspection_id=' . (int)$inspection['id'];
+        $shiftAmendments = $shiftModel->getAmendmentsForInspection($id);
 
         require __DIR__ . '/../../templates/inspection/inspection_review.php';
     }

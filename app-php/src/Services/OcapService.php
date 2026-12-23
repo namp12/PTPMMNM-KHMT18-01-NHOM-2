@@ -8,6 +8,96 @@ use PDO;
 class OcapService
 {
     /**
+     * Anti-Bypass Gate trước khi lưu: Chặn công nhân tải lại ảnh cũ trùng mã băm SHA-256 để lấy kết quả Đạt giả.
+     */
+    public static function checkDuplicateSha256BeforeScan(
+        string $rawSha256,
+        ?string $batchNo = null,
+        ?int $userId = null,
+        bool $allowRework = false
+    ): ?array {
+        if ($allowRework || strlen($rawSha256) !== 64) {
+            return null;
+        }
+        try {
+            $db = Database::getConnection();
+            $cleanSha = strtolower($rawSha256);
+            $stmt = $db->prepare("
+                SELECT id, product_code, batch_no, final_status
+                FROM inspections
+                WHERE raw_image_sha256 = :sha
+                  AND final_status IN ('OK', 'DEFECT')
+                  AND created_at >= NOW() - INTERVAL 24 HOUR
+                ORDER BY id DESC LIMIT 1
+            ");
+            $stmt->execute([':sha' => $cleanSha]);
+            $dup = $stmt->fetch();
+            if (!$dup) {
+                return null;
+            }
+
+            $cleanBatch = ($batchNo !== null && trim($batchNo) !== '') ? trim($batchNo) : ($dup['batch_no'] ?? null);
+            $line = 'LINE-STEEL-01';
+            if (!empty($cleanBatch)) {
+                $lStmt = $db->prepare('SELECT production_line FROM production_batches WHERE batch_no = :bno LIMIT 1');
+                $lStmt->execute([':bno' => $cleanBatch]);
+                $foundLine = $lStmt->fetchColumn();
+                if (is_string($foundLine) && $foundLine !== '') {
+                    $line = $foundLine;
+                }
+            }
+
+            $actorText = $userId ? " (user #{$userId})" : '';
+            $msg = "Anti-Bypass CHẶN TẢI LẠI ẢNH CŨ{$actorText}: Tệp ảnh tải lên trùng khớp 100% mã băm SHA-256 (" . substr($cleanSha, 0, 12) . "...) với hồ sơ #{$dup['id']} ({$dup['product_code']}, kết quả {$dup['final_status']}). Hệ thống đã từ chối nhận ảnh để chống gian lận!";
+            self::raiseAlert('DUPLICATE_SHA256_SPOOF', 'WARNING', $line, $cleanBatch, (int)$dup['id'], $msg);
+            SecurityHelper::logSecurityEvent('ANTI_BYPASS_SHA256_BLOCKED', "existing_id={$dup['id']} sha=" . substr($cleanSha, 0, 16));
+
+            return [
+                'blocked'       => true,
+                'existing_id'   => (int)$dup['id'],
+                'existing_code' => (string)$dup['product_code'],
+                'reason'        => $msg,
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Kiểm tra xem Lô hoặc Dây chuyền có đang bị khóa bởi lệnh dừng chuyền đỏ ANDON_STOP chưa xử lý hay không.
+     */
+    public static function findActiveAndonStop(?string $batchNo = null): ?array
+    {
+        try {
+            $db = Database::getConnection();
+            $cleanBatch = ($batchNo !== null && trim($batchNo) !== '') ? trim($batchNo) : null;
+            if ($cleanBatch !== null) {
+                $line = null;
+                $lStmt = $db->prepare('SELECT production_line FROM production_batches WHERE batch_no = :bno LIMIT 1');
+                $lStmt->execute([':bno' => $cleanBatch]);
+                $foundLine = $lStmt->fetchColumn();
+                if (is_string($foundLine) && $foundLine !== '') {
+                    $line = $foundLine;
+                }
+
+                $sql = "SELECT * FROM ocap_alerts WHERE status = 'ACTIVE' AND severity = 'ANDON_STOP' AND (batch_no = :bno";
+                $params = [':bno' => $cleanBatch];
+                if ($line !== null) {
+                    $sql .= ' OR production_line = :line';
+                    $params[':line'] = $line;
+                }
+                $sql .= ') ORDER BY id DESC LIMIT 1';
+                $stmt = $db->prepare($sql);
+                $stmt->execute($params);
+                $row = $stmt->fetch();
+                return $row ?: null;
+            }
+        } catch (\Throwable $e) {
+        }
+        return null;
+    }
+
+    /**
      * Đánh giá các luật OCAP (Out-of-Control Action Plan) & Anti-Bypass ngay sau mỗi ca kiểm định.
      */
     public static function evaluateAfterInspection(int $inspectionId, ?string $batchNo, ?string $rawSha256): array
@@ -85,19 +175,37 @@ class OcapService
                     }
                 }
 
-                // 3. Luật OCAP 2: Cùng 1 loại lỗi lặp lại >= 4 lần trên lô (dấu hiệu hỏng trục cán / khuôn)
-                $repStmt = $db->prepare("
-                    SELECT d.defect_code, COUNT(*) AS cnt
+                // 3. Luật OCAP 2: Lỗi lặp lại cùng 1 vị trí không gian >= 5 lần (mẻ trục cán / bẩn ống kính cố định) HOẶC cùng loại lỗi >= 5 lần trên lô
+                $boxStmt = $db->prepare("
+                    SELECT d.defect_code, d.bbox_x1, d.bbox_y1, d.bbox_x2, d.bbox_y2
                     FROM inspection_defects d
                     INNER JOIN inspections i ON i.id = d.inspection_id
                     WHERE i.batch_no = :bno AND d.is_false_positive = 0
-                    GROUP BY d.defect_code
-                    HAVING COUNT(*) >= 4
-                    ORDER BY cnt DESC LIMIT 1
+                    ORDER BY d.id DESC LIMIT 120
                 ");
-                $repStmt->execute([':bno' => $cleanBatch]);
-                $rep = $repStmt->fetch();
-                if ($rep) {
+                $boxStmt->execute([':bno' => $cleanBatch]);
+                $allBoxes = $boxStmt->fetchAll();
+
+                $spatialZones = [];
+                $typeCounts = [];
+                foreach ($allBoxes as $bx) {
+                    $code = (string)$bx['defect_code'];
+                    $typeCounts[$code] = ($typeCounts[$code] ?? 0) + 1;
+                    $cx = (((int)$bx['bbox_x1'] + (int)$bx['bbox_x2']) * 0.5) / 640.0;
+                    $cy = (((int)$bx['bbox_y1'] + (int)$bx['bbox_y2']) * 0.5) / 640.0;
+                    $col = max(1, min(4, (int)floor($cx * 4) + 1));
+                    $row = max(1, min(3, (int)floor($cy * 3) + 1));
+                    $zoneKey = "Ô [C{$col}-R{$row}]";
+                    $spatialZones[$zoneKey] = ($spatialZones[$zoneKey] ?? 0) + 1;
+                }
+                arsort($spatialZones);
+                arsort($typeCounts);
+                $topZone = array_key_first($spatialZones);
+                $topZoneCnt = $topZone !== null ? $spatialZones[$topZone] : 0;
+                $topCode = array_key_first($typeCounts);
+                $topCodeCnt = $topCode !== null ? $typeCounts[$topCode] : 0;
+
+                if ($topZoneCnt >= 5 || $topCodeCnt >= 5) {
                     $chkRep = $db->prepare("
                         SELECT COUNT(*) FROM ocap_alerts
                         WHERE rule_type = 'SPATIAL_REPEAT_DEFECT'
@@ -106,9 +214,18 @@ class OcapService
                     ");
                     $chkRep->execute([':bno' => $cleanBatch]);
                     if ((int)$chkRep->fetchColumn() === 0) {
-                        $msg = "OCAP Lặp lỗi chu kỳ: Lỗi '{$rep['defect_code']}' xuất hiện {$rep['cnt']} lần trên lô {$cleanBatch}. Nghi ngờ mòn/mẻ trục cán hoặc bẩn ống kính!";
+                        $msg = $topZoneCnt >= 5
+                            ? "ANDON DỪNG CHUYỀN (Lặp vị trí không gian): Phát hiện {$topZoneCnt} khuyết tật lặp lại đúng cùng tọa độ {$topZone} trên lô {$cleanBatch}. Cảnh báo mẻ trục cán hoặc dị vật bám cố định!"
+                            : "ANDON DỪNG CHUYỀN (Lặp chu kỳ lỗi): Lỗi '{$topCode}' lặp lại {$topCodeCnt} lần trên lô {$cleanBatch}. Yêu cầu kiểm tra trục cán & thông số dây chuyền!";
                         $aid = self::raiseAlert('SPATIAL_REPEAT_DEFECT', 'ANDON_STOP', $line, $cleanBatch, $inspectionId, $msg);
                         if ($aid > 0) {
+                            OutboxService::enqueue('MES_PLC', 'MES_ANDON_SPATIAL_REPEAT_STOP', $cleanBatch, [
+                                'alert_id'        => $aid,
+                                'production_line' => $line,
+                                'batch_no'        => $cleanBatch,
+                                'hotspot_zone'    => $topZone,
+                                'repeat_count'    => max($topZoneCnt, $topCodeCnt),
+                            ]);
                             $triggered[] = 'SPATIAL_REPEAT_DEFECT';
                         }
                     }

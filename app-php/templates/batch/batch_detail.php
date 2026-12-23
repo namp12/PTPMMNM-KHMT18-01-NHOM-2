@@ -41,7 +41,13 @@ $curStatus = (string)$batch['status'];
                 <button type="button" class="btn btn-outline-primary btn-sm" @click="showEdit = !showEdit"><i class="bi bi-pencil-square"></i> Sửa có kiểm soát</button>
                 <button type="button" class="btn btn-outline-warning btn-sm" @click="showSplit = !showSplit"><i class="bi bi-diagram-2"></i> Tách / Gộp Lô</button>
             <?php endif; ?>
-            <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-printer"></i> In CoA / Biên bản</a>
+            <?php if (!empty($coaEligibility['eligible'])): ?>
+                <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" class="btn btn-success btn-sm fw-semibold"><i class="bi bi-patch-check-fill"></i> Phát hành CoA / CoC</a>
+            <?php else: ?>
+                <a href="index.php?page=batch_print&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" class="btn btn-outline-danger btn-sm" title="<?= htmlspecialchars(implode(' ', $coaEligibility['reasons'] ?? []), ENT_QUOTES, 'UTF-8') ?>">
+                    <i class="bi bi-lock-fill"></i> CoA Đang Khóa (<?= (int)($coaEligibility['open_ncr_count'] ?? 0) ?> NCR mở)
+                </a>
+            <?php endif; ?>
             <a href="index.php?page=batches" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Danh sách Lô</a>
         </div>
     </div>
@@ -117,8 +123,13 @@ $curStatus = (string)$batch['status'];
                         <input class="form-control font-mono" name="material_lot" value="<?= htmlspecialchars((string)($batch['material_lot'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label">Nhà cung cấp phôi</label>
-                        <input class="form-control" name="supplier_name" value="<?= htmlspecialchars((string)($batch['supplier_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                        <label class="form-label">Nhà cung cấp phôi (AVL)</label>
+                        <input class="form-control" name="supplier_name" list="detailSuppliersList" value="<?= htmlspecialchars((string)($batch['supplier_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                        <datalist id="detailSuppliersList">
+                            <?php foreach (($suppliersList ?? []) as $sup): ?>
+                                <option value="<?= htmlspecialchars((string)$sup['supplier_name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)$sup['supplier_code'] . ' · ' . $sup['manual_status'], ENT_QUOTES, 'UTF-8') ?></option>
+                            <?php endforeach; ?>
+                        </datalist>
                     </div>
                     <div class="col-md-2">
                         <label class="form-label">Dây chuyền</label>
