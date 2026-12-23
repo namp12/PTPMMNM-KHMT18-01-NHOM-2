@@ -2,7 +2,7 @@
 
 **Phiên bản:** `v1.0.0` · **Giấy phép:** [MIT License](LICENSE) · **Đóng góp:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghiệp** sử dụng thị giác máy tính (**YOLOv8 + OpenCV + SAHI**) kết hợp nền tảng quản trị chất lượng (**PHP 8 + MySQL 8 + Bootstrap 5 + Alpine.js + Chart.js**).
+Hệ thống **Kiểm định Khuyết tật Bề mặt Sản phẩm Công nghiệp & Quản trị Chất lượng Doanh nghiệp (Enterprise QMS / MES / B2B)** sử dụng thị giác máy tính (**YOLOv8 + OpenCV + WBF/TTA + Hybrid SAHI**) kết hợp nền tảng điều hành sản xuất (**PHP 8 MVC + MySQL 8 / MariaDB + Bootstrap 5 + Alpine.js + Chart.js**).
 
 ---
 
@@ -41,11 +41,12 @@ PYTHON_API_URL=http://127.0.0.1:8000
 MAX_UPLOAD_MB=10
 ```
 
-### Bước 4: Khởi tạo cơ sở dữ liệu MySQL (nếu có tệp SQL cục bộ)
+### Bước 4: Khởi tạo cơ sở dữ liệu & chạy SQL Migrations (`001` → `006`)
+Tạo database trống `surface_defect_db`, sau đó chạy trình quản lý migration tự động (nạp đầy đủ schema gốc + toàn bộ phân hệ QMS/MES Giai đoạn 1 & 2):
 ```bash
-mysql -u qc_app -p surface_defect_db < database/migrations/001_schema.sql
-mysql -u qc_app -p surface_defect_db < database/seed/001_seed.sql
+php scripts/migrate_db.php
 ```
+*(Hoặc nạp thủ công từng tệp SQL trong `database/migrations/001_schema.sql` → `006_qms_phase2_complete.sql` và dữ liệu mẫu `database/seed/001_seed.sql` nếu cần.)*
 
 ---
 
@@ -102,22 +103,27 @@ docker compose ps
 - [4. Môi trường đã kiểm thử & Cấu trúc thư mục](#4-môi-trường-đã-kiểm-thử--cấu-trúc-thư-mục)
 - [5. Đánh giá Mô hình AI & 15 lớp khuyết tật](#5-đánh-giá-mô-hình-ai--15-lớp-khuyết-tật)
 - [6. Kiểm thử & Tài liệu tham khảo](#6-kiểm-thử--tài-liệu-tham-khảo)
-- [7. Tổng hợp Chức năng & Mức độ Hoàn thiện](#7-tổng-hợp-chức-năng--mức-độ-hoàn-thiện-12--12--100)
-- [8. Vòng lặp Tự học AI & Tối ưu Thuật toán](#8-vòng-lặp-tự-học-ai--tối-ưu-thuật-toán)
+- [7. Kiến trúc Hệ thống Doanh nghiệp (Enterprise QMS / MES / B2B)](#7-kiến-trúc-hệ-thống-doanh-nghiệp-enterprise-qms--mes--b2b)
+- [8. Tổng hợp Chức năng & Mức độ Hoàn thiện](#8-tổng-hợp-chức-năng--mức-độ-hoàn-thiện)
+- [9. Vòng lặp Tự học AI & Tối ưu Thuật toán](#9-vòng-lặp-tự-học-ai--tối-ưu-thuật-toán)
 
 ---
 
 ## 3. Thử một luồng End-to-End
 
 1. **Đăng nhập Web:** Mở `http://127.0.0.1:8080/index.php?page=login`, dùng tài khoản mẫu (mật khẩu chung `password`):
-   - `qc_operator` (Nhân viên kiểm định) · `qc_lead` (Trưởng nhóm duyệt) · `admin` (Quản trị).
-2. **Kiểm định ảnh mẫu:** Vào **Kiểm định đơn lẻ** → nhập mã sản phẩm `DEMO-023`, chọn ảnh `data/sample/sample_defect_01.jpg` → bấm **Gửi AI phân tích & Lưu kết quả**.
-   - **Kết quả trên màn hình:** Trạng thái `DEFECT`, hiển thị ảnh khoanh vùng, bảng tọa độ lỗi, thanh kéo Trước/Sau và form sửa nhãn thủ công.
-3. **Thử gọi API Python trực tiếp từ PowerShell:**
+   - `qc_operator` (Nhân viên QC) · `qc_lead` (Trưởng ca QC) · `qa_manager` (Giám đốc Chất lượng — ký số E-Signature cấp cao) · `admin` (Quản trị hệ thống).
+2. **Mở Ca & Kiểm chuẩn Golden Sample đầu ca:** Vào **Vận hành Ca & Andon** (`?page=shifts`) → mở phiên ca mới → bấm **Test Golden Sample** (kiểm chuẩn 1 mẫu `OK` + 1 mẫu `NG`) để chuyển trạm sang `STATION_READY`.
+3. **Kiểm định ảnh mẫu & Dịch tên lỗi tiếng Việt:** Vào **Kiểm định đơn lẻ** → nhập mã sản phẩm `DEMO-023`, chọn ảnh `data/sample/sample_defect_01.jpg` → bấm **Gửi AI phân tích & Lưu kết quả**.
+   - **Kết quả trên màn hình:** Trạng thái `DEFECT`, tự động dịch tên lỗi sang tiếng Việt, đánh giá phán quyết theo `Business Rules`, kiểm tra toàn vẹn ảnh gốc `SHA-256`, hỗ trợ **Chạy test lại AI** (tùy chỉnh `CLAHE` / `SAHI` / `TTA` / `Ensemble`) và xem **Bản đồ nhiệt `8×6` theo từng lô**.
+4. **Thử nghiệm luồng Doanh nghiệp B2B:**
+   - Vào **Tiêu chuẩn & Mô phỏng** (`?page=standards`) để chạy **Replay & Impact Simulation** đo biến động `Escape Rate` / `False Positive` trước khi ký số ban hành.
+   - Vào **Lô sản xuất & CoA** (`?page=batches` → `QMS Lô`) để tách/gộp lô, ký giải phóng lô `RELEASED` và kiểm chứng cổng chặn **CoA / CoC Release Gate** + hàng đợi **Tích hợp ERP / WMS** (`?page=outbox`).
+5. **Thử gọi API Python trực tiếp từ PowerShell:**
    ```powershell
    curl.exe -F "product_code=DEMO-023" -F "confidence_threshold=0.45" -F "file=@data/sample/sample_defect_01.jpg" http://127.0.0.1:8000/v1/inspect
    ```
-4. **Xuất & kiểm tra CSV:** Vào **Lịch sử kiểm định** → bấm **Xuất CSV**, mở bằng Excel/LibreOffice Calc để đối chiếu mã sản phẩm với bộ lọc đang chọn.
+6. **Xuất & kiểm tra chứng từ (CSV / CoA / 8D Report / Bàn giao ca):** Xuất CSV chống Formula Injection, in chứng nhận `CoA/CoC` có dấu `HMAC-SHA256`, xuất `8D Problem Solving Report` từ hồ sơ NCR hoặc biên bản bàn giao ca cuối ngày.
 
 ---
 
@@ -127,7 +133,7 @@ docker compose ps
 | :--- | :--- | :--- |
 | **PHP** | `8.3` – `8.5.4` (hỗ trợ `>= 8.2`) | Extensions: `pdo_mysql`, `curl`, `mbstring`, `gd`, `zip`, `fileinfo` |
 | **Python** | `3.12` – `3.14.4` (hỗ trợ `>= 3.10`) | `fastapi`, `uvicorn`, `ultralytics`, `torch`, `opencv-python-headless` |
-| **CSDL** | `MySQL 8.0` / `MariaDB 11.4` | Lược đồ `surface_defect_db` (7 bảng, 3 Views, 2 Stored Procedures) |
+| **CSDL** | `MySQL 8.0` / `MariaDB 11.4` | Lược đồ `surface_defect_db` (18+ bảng nghiệp vụ QC/QMS/MES, 3 Views, Migrations `001`→`006`) |
 | **Mô hình AI** | `YOLOv8n` (`best.pt`) | Đặt tại `service-python/models/best.pt` (~`6.5 MB`, 15 lớp) & `best_gc10.pt` (~`6.5 MB`, 10 lớp) |
 
 ### Cấu trúc thư mục chính
@@ -185,36 +191,59 @@ PTPMMNM-KHMT18-01-NHOM-2/
 ---
 
 ## 6. Kiểm thử & Tài liệu tham khảo
-- **PHP Tests:** `php app-php/tests/run_tests.php` (**`34 PASS / 0 FAIL`**).
-- **Chạy Migration có phiên bản:** `php scripts/migrate_db.php` (`001_schema.sql` &rarr; `004_qms_phase1_foundation.sql`).
-- **Python Tests:** `pytest service-python/tests/ -v`.
+- **Chạy Migration có phiên bản:** `php scripts/migrate_db.php` (`001_schema.sql` &rarr; `006_qms_phase2_complete.sql`).
+- **PHP & Enterprise QMS Tests:** `php app-php/tests/run_tests.php` (kiểm thử toàn vẹn `EvidenceStorage` SHA-256, RBAC 3 tầng, E-Signature chuỗi băm, `StandardEvaluator`, Rework Loop, `CoA Release Gate`, `ImpactSimulatorService` & `OutboxService` HMAC).
+- **Python AI Tests:** `pytest service-python/tests/ -v` (**`27 passed`**, bao gồm WBF/TTA, SAHI, dịch tên lỗi tiếng Việt tự động & Active Learning).
 - **Tài liệu chi tiết:** [data_dictionary.md](docs/data_dictionary.md) · [quality_workflow.md](docs/quality_workflow.md) · [ai_validation_report.md](docs/ai_validation_report.md) · [service-python/README.md](service-python/README.md) · [app-php/README.md](app-php/README.md) · [api_spec.md](docs/api_spec.md) · [deployment_guide.md](docs/deployment_guide.md).
 
 ---
 
-## 7. Tổng hợp Chức năng & Mức độ Hoàn thiện (core QC + QMS pilot)
+## 7. Kiến trúc Hệ thống Doanh nghiệp (Enterprise QMS / MES / B2B)
 
-| STT | Nhóm chức năng | Trạng thái | Mức độ hoàn thiện | Minh chứng kiểm thử / tệp nguồn |
-| :-: | :--- | :---: | :---: | :--- |
-| 1 | **Đăng nhập, Đăng xuất & Phân quyền RBAC (3 vai trò)** | Hoàn thành | `100%` | `AuthController.php`, `staff_access.php` (CSRF + BCRYPT + Brute-force lock + Idle timeout 30p) |
-| 2 | **Kiểm định ảnh đơn lẻ (Upload + Ngưỡng + CLAHE + SAHI)** | Hoàn thành | `100%` | `InspectionController::create()`, `scan_single.php` |
-| 3 | **Kiểm định hàng loạt (tối đa 10 ảnh/lượt)** | Hoàn thành | `100%` | `InspectionController::batchCreate()`, `scan_batch.php` |
-| 4 | **Camera Realtime (`Live BBox` + `Auto-Scan` + Motion Gate)** | Hoàn thành | `100%` | `api_camera_live`, `api_camera_scan`, `live_camera_station.php` |
-| 5 | **Optical Studio & Sửa nhãn thủ công (`Audit Trail`)** | Hoàn thành | `100%` | `inspection_review.php` (Song song, Thanh kéo Trước/Sau, Zoom, Đánh dấu giả) |
-| 6 | **Khoanh vùng lỗi thủ công (`Manual BBox Annotator`)** | Hoàn thành | `100%` | `InspectionController::detail()`, `inspection_review.php` (`MANUAL_BBOX`) |
-| 7 | **Xử lý hàng đợi Pending (Đơn lẻ & Hàng loạt)** | Hoàn thành | `100%` | `retry()`, `bulkRetry()`, `inspection_queue.php` |
-| 8 | **Quản lý Lô QMS, Tách/Gộp Lô, 5 Biểu đồ & So sánh 2 Lô** | Hoàn thành | `100%` | `BatchController.php`, `batch_detail.php`, `batch_lineages`, `batch_audit_logs` |
-| 9 | **Dashboard Thống kê & Xuất CSV an toàn** | Hoàn thành | `100%` | `dashboard.php` (4 KPI + 3 biểu đồ Chart.js), `ReportController::exportCsv()` |
-| 10 | **Quản lý Mô hình AI, Nạp trọng số động & Dataset Hub** | Hoàn thành | `100%` | `ModelController.php`, `model_registry.php`, `POST /v1/models/reload`, `dataset_sample` |
-| 11 | **Active Learning Export (JSON & YOLO `.zip`) & Auto-Retrain** | Hoàn thành | `100%` | `exportActiveLearningJson()`, `triggerAutoRetrain()`, `retrainStatus()` |
-| 12 | **Huấn luyện YOLOv8n 15 lớp (`NEU-DET + GC10-DET`) & Docker** | Hoàn thành | `100%` | `best.pt` (`mAP50 = 0.697`), `best_gc10.pt` (`mAP50 = 0.663`), `docker-compose.yml` |
-| 13 | **QMS Giai đoạn 1: Khóa Storage SHA-256, Standards Rules, NCR/MRB/Rework & E-Signature 3 cấp** | Hoàn thành | `100%` | `004_qms_phase1_foundation.sql`, `EvidenceStorage`, `StandardEvaluator`, `ApprovalService`, `ncr.php`, `standards.php` |
+Khác với đồ án chỉ dừng ở mức nhận diện ảnh AI, hệ thống định vị **AI là cảm biến gợi ý**, đặt dưới sự kiểm soát chặt chẽ của các cổng quản trị chất lượng nhà máy:
 
-> **Kết quả kiểm chứng hiện tại:** `22/22` PHP smoke tests (`PASS`) khi chạy trên môi trường có MySQL; PHP lint toàn bộ source và Docker Compose config đã kiểm tra. QMS pilot cần chạy migration 003 trên database đích trước khi dùng route `ncr`.
+1. **Quản lý Ca sản xuất, Golden Sample đầu ca & Khóa sổ ca (`?page=shifts`, `?page=shift_handover_print`):**
+   - **Golden Sample Gate:** Đầu ca bắt buộc test đạt 1 mẫu chuẩn `OK` và 1 mẫu chuẩn `NG` mới mở khóa trạm sang `STATION_READY` cho phép quét sản phẩm.
+   - **Shift Lock & Biên bản bàn giao ca:** Cuối ca Trưởng ca ký số `E-Signature` chốt sổ, tổng hợp các lô `HOLD`, `NCR` mở và cảnh báo `OCAP` để in biên bản bàn giao ca sau.
+   - **Đóng băng dữ liệu & Phiếu điều chỉnh (`Amendment Request`):** Hồ sơ thuộc ca đã `LOCKED` bị khóa mọi thao tác sửa trực tiếp / test lại AI; muốn điều chỉnh bắt buộc lập phiếu `Amendment Request` để **QA Manager** ký số phê duyệt.
+2. **Luật Cảnh báo Dừng chuyền (`Andon / OCAP`) & Chống gian lận (`Anti-Bypass`):**
+   - **OCAP & Đèn đỏ Andon toàn hệ thống:** Tự động kích hoạt `ANDON_STOP` (khóa quét tiếp trên lô vi phạm và bật thanh cảnh báo đỏ toàn cục) khi phát hiện **3 sản phẩm lỗi liên tiếp** hoặc **lỗi lặp lại cùng 1 tọa độ không gian `≥ 5` lần** (mẻ trục cán / dị vật ống kính).
+   - **Anti-Bypass:** Tự động **chặn cứng** hành vi tải lại ảnh cũ trùng khớp mã băm `SHA-256` trong 24h để lấy kết quả Đạt giả (`DUPLICATE_SHA256_SPOOF`), đồng thời cảnh báo hành vi bấm ghi đè sang `OK` hàng loạt quá nhanh trong 25 giây (`RUBBER_STAMP_OVERRIDE`).
+3. **Truy xuất Nhà cung cấp (`Supplier IQC Scorecard`) & Bộ Chứng từ B2B (`CoA/CoC` + `8D Report`):**
+   - **Supplier Scorecard (`?page=suppliers`):** Liên kết từng lô với nhà cung cấp phôi (`supplier_id`, `material_lot`), tự động chấm điểm `/100` và xếp hạng `Grade A / B / C / BLACKLIST` theo tỷ lệ lỗi thực tế, số lô `HOLD` và số vụ trả hàng `RTV`.
+   - **Cổng chặn Chứng nhận chất lượng (`CoA / CoC Gate` — `?page=batch_print`):** Khóa cứng nút phát hành giấy chứng nhận **CoA/CoC** xuất xưởng nếu Lô chưa được duyệt `RELEASED` hoặc còn bất kỳ hồ sơ `NCR` nào chưa đóng (`> 0 Open NCR`). Khi hợp lệ, chứng nhận được đóng dấu `HMAC-SHA256`.
+   - **Báo cáo 8D chuẩn quốc tế (`?page=ncr_8d_print`):** Sinh biểu mẫu **8D Problem Solving Report (`D1 → D8`)** chuẩn B2B trực tiếp từ hồ sơ `NCR / CAPA`.
+4. **Mô phỏng Tác động trước khi đổi Tiêu chuẩn / Ngưỡng AI (`Replay & Impact Simulation` — `?page=standards`):**
+   - Cho phép chạy thử bộ tiêu chuẩn nháp hoặc ngưỡng cắt AI mới trên tập dữ liệu lịch sử đã có QC duyệt mà không làm thay đổi CSDL thực.
+   - Đo lường tức thì số sản phẩm đảo phán quyết (**Đạt $\rightarrow$ Lỗi**, **Lỗi $\rightarrow$ Đạt**), biến thiên **Tỷ lệ lọt lỗi (`Escape Rate`)** và **Tỷ lệ báo giả (`False Positive`)** trước khi QA Manager ký duyệt áp dụng.
+5. **Hàng đợi Tích hợp ERP / Kho WMS / MES (`Enterprise Integration Outbox` — `?page=outbox`):**
+   - Áp dụng mẫu **Transactional Outbox** sinh bản tin sự kiện JSON chuẩn có `idempotency_key` và chữ ký `HMAC-SHA256` gửi tới `WMS_WAREHOUSE` (khóa/mở xuất kho), `SAP_ERP` (trừ tồn kho `SCRAP`, khiếu nại `RTV`, cấp `CoA`) và `MES_PLC` (tín hiệu đèn đỏ `Andon`), hỗ trợ theo dõi `PENDING / DELIVERED / FAILED_RETRY / DEAD_LETTER` và retry chống mất gói tin.
+6. **Chạy Test lại AI đa chế độ, Dịch tên lỗi tiếng Việt & Bản đồ nhiệt theo từng Lô:**
+   - Hỗ trợ **Chạy test lại AI** cho bất kỳ mẫu đơn lẻ hoặc loạt mẫu đã quét với tùy chọn `CLAHE`, `Hybrid SAHI`, `TTA + WBF`, `Ensemble`; tự động dịch toàn bộ 15 lớp khuyết tật sang tiếng Việt (`DefectTranslator`) và trực quan hóa **Bản đồ nhiệt vị trí lỗi `8×6`** riêng cho từng lô sản xuất.
 
 ---
 
-## 8. Vòng lặp Tự học AI & Tối ưu Thuật toán
+## 8. Tổng hợp Chức năng & Mức độ Hoàn thiện
+
+| STT | Nhóm chức năng | Trạng thái | Mức độ hoàn thiện | Minh chứng kiểm thử / tệp nguồn |
+| :-: | :--- | :---: | :---: | :--- |
+| 1 | **Đăng nhập, Đăng xuất, RBAC 4 vai trò & E-Signature 3 cấp** | Hoàn thành | `100%` | `AuthController.php`, `ApprovalService.php` (`qc_operator` &rarr; `qc_lead` &rarr; `qa_manager` / `admin`) |
+| 2 | **Kiểm định đơn lẻ, Hàng loạt (Đa ảnh / `.ZIP`) & Camera Realtime** | Hoàn thành | `100%` | `InspectionController.php`, `scan_single.php`, `scan_batch.php`, `live_camera_station.php` |
+| 3 | **Chạy test lại AI (Đơn lẻ/Loạt) & Dịch tên 15 lớp lỗi tiếng Việt** | Hoàn thành | `100%` | `retry()`, `bulkRetry()`, `DefectTranslator.php`, `schemas.py` (`defect_type_vi`) |
+| 4 | **Optical Studio, Sửa nhãn thủ công, Manual BBox & Khóa ảnh SHA-256** | Hoàn thành | `100%` | `inspection_review.php`, `EvidenceStorage.php`, `MediaController.php` (Signed URL HMAC) |
+| 5 | **Dashboard Thống kê, Bản đồ nhiệt `8×6` theo từng Lô & Xuất CSV** | Hoàn thành | `100%` | `dashboard.php`, `ProductModel::getSpatialDefectHeatmap()`, `ReportController::exportCsv()` |
+| 6 | **Quản lý Lô QMS, Tách/Gộp Lô (`Lineage`), Chi phí `COQ` & So sánh 2 Lô** | Hoàn thành | `100%` | `BatchController.php`, `BatchModel.php`, `batch_detail.php`, `batch_monitor.php` |
+| 7 | **Tiêu chuẩn `Business Rules`, `Visual Guide` & `Replay Impact Simulation`** | Hoàn thành | `100%` | `StandardController.php`, `StandardEvaluator.php`, `ImpactSimulatorService.php`, `standards.php` |
+| 8 | **Hồ sơ `NCR / MRB / CAPA`, Vòng lặp `Rework Loop` & Xuất `8D Report`** | Hoàn thành | `100%` | `NcrController.php`, `NcrModel.php`, `ncr.php`, `ncr_8d_print.php` |
+| 9 | **Quản lý Ca, `Golden Sample Gate`, `Shift Lock` & `Amendment Request`** | Hoàn thành | `100%` | `ShiftController.php`, `ShiftModel.php`, `shifts.php`, `shift_handover_print.php` |
+| 10 | **Luật dừng chuyền đỏ `Andon / OCAP` & Chống gian lận `Anti-Bypass`** | Hoàn thành | `100%` | `OcapService.php`, `layouts/main.php` (Andon Banner, SHA-256 Spoof Block, Rubber-Stamp Alert) |
+| 11 | **Đánh giá Nhà cung cấp (`Supplier IQC Scorecard`) & Cổng chặn `CoA/CoC`** | Hoàn thành | `100%` | `SupplierController.php`, `suppliers.php`, `BatchModel::checkCoaEligibility()`, `batch_print.php` |
+| 12 | **Hàng đợi tích hợp Doanh nghiệp `ERP / Kho WMS / MES Outbox`** | Hoàn thành | `100%` | `OutboxController.php`, `OutboxService.php`, `outbox.php` (`idempotency_key` + `HMAC-SHA256`) |
+| 13 | **Model Registry, A/B Arena, Active Learning & Auto-Retrain YOLOv8n 15 lớp** | Hoàn thành | `100%` | `ModelController.php`, `best.pt` (`mAP50 = 0.697`), `best_gc10.pt`, `docker-compose.yml` |
+
+---
+
+## 9. Vòng lặp Tự học AI & Tối ưu Thuật toán
 
 Hệ thống hỗ trợ AI tự học liên tục từ dữ liệu thực tế đã được QC xác nhận và tích hợp các thuật toán tối ưu:
 
