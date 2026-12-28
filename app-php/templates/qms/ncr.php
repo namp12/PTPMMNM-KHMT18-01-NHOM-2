@@ -13,9 +13,9 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
 ?>
 <div class="page-header">
     <div>
-        <div class="page-eyebrow"><i class="bi bi-clipboard2-pulse"></i><span>QMS / Non-Conformance, MRB, Rework Loop &amp; E-Signature</span></div>
-        <h1 class="page-title">Quản Lý NCR, MRB &amp; CAPA</h1>
-        <p class="page-subtitle">Phân vai 3 cấp: <strong>QC Operator</strong> (báo cáo/rework) &rarr; <strong>QC Lead</strong> (cách ly/CAPA) &rarr; <strong>QA Manager</strong> (MRB Scrap/Use-As-Is &amp; Ký số E-Signature đóng NCR)</p>
+        <div class="page-eyebrow"><i class="bi bi-clipboard2-pulse"></i><span>Quản lý Sự cố Không phù hợp (NCR), Xử lý MRB &amp; Khắc phục CAPA</span></div>
+        <h1 class="page-title">Quản Lý Hồ Sơ Lỗi (NCR), MRB &amp; CAPA</h1>
+        <p class="page-subtitle">Phân vai 3 cấp: <strong>Nhân viên QC</strong> (báo cáo/sửa lại) &rarr; <strong>Trưởng nhóm QC</strong> (cách ly/khắc phục) &rarr; <strong>Quản lý QA</strong> (quyết định hủy/nhượng bộ &amp; ký số đóng hồ sơ)</p>
     </div>
 </div>
 
@@ -38,10 +38,10 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
                     <div class="row g-2 mb-2">
                         <div class="col-6">
                             <select class="form-select form-select-sm" name="severity">
-                                <option value="LOW">LOW</option>
-                                <option value="MEDIUM" selected>MEDIUM</option>
-                                <option value="HIGH">HIGH</option>
-                                <option value="CRITICAL">CRITICAL</option>
+                                <option value="LOW">Mức độ: Thấp</option>
+                                <option value="MEDIUM" selected>Mức độ: Trung bình</option>
+                                <option value="HIGH">Mức độ: Cao</option>
+                                <option value="CRITICAL">Mức độ: Nghiêm trọng</option>
                             </select>
                         </div>
                         <div class="col-6">
@@ -92,16 +92,40 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
             <?php
                 $nst = (string)$n['status'];
                 $ndisp = (string)$n['disposition'];
+                $ncrStepVi = [
+                    'OPEN'                => '1. Đang mở',
+                    'UNDER_REVIEW'        => '2. Đang thẩm định',
+                    'CONTAINED'           => '3. Đã cách ly hàng lỗi',
+                    'ROOT_CAUSE_ANALYSIS' => '4. Phân tích nguyên nhân gốc',
+                    'CORRECTIVE_ACTION'   => '5. Đang khắc phục',
+                    'VERIFICATION'        => '6. Chờ kiểm chứng hiệu quả',
+                    'CLOSED'              => '7. Đã đóng hồ sơ',
+                ];
+                $dispViMap = [
+                    'PENDING'          => 'Chờ hội đồng quyết định',
+                    'QUARANTINE'       => 'Cách ly kho tạm giữ',
+                    'REWORK'           => 'Sửa lại & quét kiểm tra lại',
+                    'REINSPECT'        => 'Kiểm tra lại',
+                    'SCRAP'            => 'Hủy bỏ phế phẩm',
+                    'USE_AS_IS'        => 'Chấp nhận giao (Nhượng bộ)',
+                    'RETURN_TO_VENDOR' => 'Trả lại nhà cung cấp',
+                ];
+                $actTypeVi = [
+                    'CONTAINMENT'  => 'Ngăn chặn tức thời',
+                    'CORRECTIVE'   => 'Khắc phục gốc',
+                    'PREVENTIVE'   => 'Phòng ngừa tái diễn',
+                    'VERIFICATION' => 'Kiểm chứng hiệu quả',
+                ];
             ?>
             <div class="qc-card mb-3">
                 <div class="qc-card-header flex-wrap gap-2">
                     <div>
                         <span class="font-mono fw-bold"><?= htmlspecialchars((string)$n['ncr_no'], ENT_QUOTES, 'UTF-8') ?></span>
-                        <span class="status-pill <?= in_array($n['severity'], ['HIGH','CRITICAL'], true) ? 'status-defect' : 'status-pending' ?> font-mono ms-1"><?= htmlspecialchars((string)$n['severity'], ENT_QUOTES, 'UTF-8') ?></span>
-                        <span class="status-pill <?= $nst === 'CLOSED' ? 'status-ok' : 'status-accent' ?> font-mono ms-1"><?= htmlspecialchars($nst, ENT_QUOTES, 'UTF-8') ?></span>
-                        <span class="badge bg-warning-subtle text-warning-emphasis border font-mono ms-1">MRB: <?= htmlspecialchars($ndisp, ENT_QUOTES, 'UTF-8') ?></span>
-                        <a href="index.php?page=ncr_8d_print&id=<?= (int)$n['id'] ?>" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-2 ms-2" title="Xuất báo cáo 8D chuẩn B2B">
-                            <i class="bi bi-file-earmark-medical"></i> Xuất 8D Report
+                        <span class="status-pill <?= in_array($n['severity'], ['HIGH','CRITICAL'], true) ? 'status-defect' : 'status-pending' ?> ms-1"><?= htmlspecialchars(\App\Services\DefectTranslator::severityVi((string)$n['severity']), ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="status-pill <?= $nst === 'CLOSED' ? 'status-ok' : 'status-accent' ?> ms-1"><?= htmlspecialchars($ncrStepVi[$nst] ?? \App\Services\DefectTranslator::statusVi($nst), ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border ms-1">Xử lý: <?= htmlspecialchars($dispViMap[$ndisp] ?? \App\Services\DefectTranslator::statusVi($ndisp), ENT_QUOTES, 'UTF-8') ?></span>
+                        <a href="index.php?page=ncr_8d_print&id=<?= (int)$n['id'] ?>" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-2 ms-2" title="Xuất báo cáo 8D chuẩn gửi khách hàng / Ban Giám đốc">
+                            <i class="bi bi-file-earmark-medical me-1"></i>Xuất Báo cáo 8D
                         </a>
                         <div class="fw-semibold mt-1"><?= htmlspecialchars((string)$n['title'], ENT_QUOTES, 'UTF-8') ?></div>
                     </div>
@@ -145,9 +169,9 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
                             <?php foreach ($n['actions'] as $act): ?>
                                 <div class="d-flex justify-content-between align-items-center border-bottom py-1 gap-2">
                                     <div>
-                                        <span class="badge bg-secondary-subtle text-body border font-mono"><?= htmlspecialchars((string)$act['action_type'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        <span class="badge bg-secondary-subtle text-body border"><?= htmlspecialchars($actTypeVi[$act['action_type']] ?? (string)$act['action_type'], ENT_QUOTES, 'UTF-8') ?></span>
                                         <span><?= htmlspecialchars((string)$act['description'], ENT_QUOTES, 'UTF-8') ?></span>
-                                        <span class="text-muted font-mono">(<?= htmlspecialchars((string)$act['status'], ENT_QUOTES, 'UTF-8') ?>)</span>
+                                        <span class="text-muted">(<?= htmlspecialchars(\App\Services\DefectTranslator::statusVi((string)$act['status']), ENT_QUOTES, 'UTF-8') ?>)</span>
                                     </div>
                                     <?php if ($isLeadUp && $nst !== 'CLOSED' && $act['status'] !== 'COMPLETED'): ?>
                                         <form method="POST" action="index.php?page=ncr" class="m-0">
@@ -171,37 +195,37 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
                                     <?= \App\Services\SecurityHelper::csrfField() ?>
                                     <input type="hidden" name="update_ncr_status" value="1">
                                     <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
-                                    <select class="form-select form-select-sm font-mono" name="status">
+                                    <select class="form-select form-select-sm" name="status">
                                         <?php foreach ($statuses as $s): ?>
                                             <?php if ($s !== 'CLOSED'): ?>
-                                                <option value="<?= $s ?>" <?= $s === $nst ? 'selected' : '' ?>><?= $s ?></option>
+                                                <option value="<?= $s ?>" <?= $s === $nst ? 'selected' : '' ?>><?= htmlspecialchars($ncrStepVi[$s] ?? $s, ENT_QUOTES, 'UTF-8') ?></option>
                                             <?php endif; ?>
                                         <?php endforeach; ?>
                                     </select>
-                                    <button class="btn btn-outline-primary btn-sm">Chuyển bước</button>
+                                    <button class="btn btn-outline-primary btn-sm text-nowrap">Chuyển bước</button>
                                 </form>
                             <?php endif; ?>
 
                             <details>
-                                <summary class="text-primary fw-semibold" style="cursor:pointer">+ Thêm CAPA / Hội đồng MRB / Đóng NCR (E-Signature)</summary>
-                                <div class="row g-3 mt-1 p-2 border rounded-2">
+                                <summary class="text-primary fw-semibold" style="cursor:pointer">+ Thêm Khắc phục (CAPA) / Quyết định Xử lý / Ký số Đóng hồ sơ</summary>
+                                <div class="row g-3 mt-1 p-3 border rounded-3">
                                     <!-- Add CAPA -->
                                     <div class="col-md-6">
-                                        <div class="fw-semibold mb-1">1. Ghi nhận hành động CAPA</div>
+                                        <div class="fw-semibold mb-1">1. Ghi nhận hành động khắc phục (CAPA)</div>
                                         <form method="POST" action="index.php?page=ncr">
                                             <?= \App\Services\SecurityHelper::csrfField() ?>
                                             <input type="hidden" name="add_ncr_action" value="1">
                                             <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
                                             <select class="form-select form-select-sm mb-1" name="action_type">
-                                                <option value="CONTAINMENT">CONTAINMENT (Ngăn chặn tức thời)</option>
-                                                <option value="CORRECTIVE" selected>CORRECTIVE (Khắc phục nguyên nhân gốc)</option>
-                                                <option value="PREVENTIVE">PREVENTIVE (Phòng ngừa tái diễn)</option>
-                                                <option value="VERIFICATION">VERIFICATION (Thẩm tra hiệu quả)</option>
+                                                <option value="CONTAINMENT">Ngăn chặn tức thời</option>
+                                                <option value="CORRECTIVE" selected>Khắc phục nguyên nhân gốc</option>
+                                                <option value="PREVENTIVE">Phòng ngừa tái diễn</option>
+                                                <option value="VERIFICATION">Kiểm chứng hiệu quả</option>
                                             </select>
-                                            <textarea class="form-control form-control-sm mb-1" name="action_description" rows="2" placeholder="Nội dung hành động CAPA..." required></textarea>
+                                            <textarea class="form-control form-control-sm mb-1" name="action_description" rows="2" placeholder="Nhập nội dung hành động khắc phục..." required></textarea>
                                             <div class="d-flex gap-1">
                                                 <select class="form-select form-select-sm" name="owner_id">
-                                                    <option value="0">-- Owner --</option>
+                                                    <option value="0">-- Người phụ trách --</option>
                                                     <?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"><?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?>
                                                 </select>
                                                 <input type="date" class="form-control form-control-sm" name="due_date">
@@ -213,16 +237,16 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
                                     <!-- MRB & RCA -->
                                     <?php if ($isLeadUp): ?>
                                         <div class="col-md-6">
-                                            <div class="fw-semibold mb-1">2. Hội đồng MRB &amp; Phân tích nguyên nhân gốc (RCA)</div>
+                                            <div class="fw-semibold mb-1">2. Quyết định xử lý hàng lỗi &amp; Nguyên nhân gốc</div>
                                             <form method="POST" action="index.php?page=ncr">
                                                 <?= \App\Services\SecurityHelper::csrfField() ?>
                                                 <input type="hidden" name="update_mrb_rca" value="1">
                                                 <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
                                                 <div class="row g-1 mb-1">
                                                     <div class="col-6">
-                                                        <select class="form-select form-select-sm font-mono" name="disposition">
+                                                        <select class="form-select form-select-sm" name="disposition">
                                                             <?php foreach ($dispositions as $dp): ?>
-                                                                <option value="<?= $dp ?>" <?= $dp === $ndisp ? 'selected' : '' ?>><?= $dp ?></option>
+                                                                <option value="<?= $dp ?>" <?= $dp === $ndisp ? 'selected' : '' ?>><?= htmlspecialchars($dispViMap[$dp] ?? $dp, ENT_QUOTES, 'UTF-8') ?></option>
                                                             <?php endforeach; ?>
                                                         </select>
                                                     </div>
@@ -230,10 +254,10 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
                                                         <input class="form-control form-control-sm" name="quarantine_location" value="<?= htmlspecialchars((string)($n['quarantine_location'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Vị trí cách ly">
                                                     </div>
                                                 </div>
-                                                <input class="form-control form-control-sm mb-1" name="root_cause" value="<?= htmlspecialchars((string)($n['root_cause'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Nguyên nhân gốc (5-Whys / Ishikawa)...">
+                                                <input class="form-control form-control-sm mb-1" name="root_cause" value="<?= htmlspecialchars((string)($n['root_cause'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" placeholder="Nguyên nhân gốc (tại sao phát sinh lỗi)...">
                                                 <div class="input-group input-group-sm">
-                                                    <input type="password" class="form-control" name="esign_password" placeholder="Mật khẩu QA Manager (nếu Scrap/Use-As-Is)">
-                                                    <button class="btn btn-outline-warning fw-semibold">Lưu MRB</button>
+                                                    <input type="password" class="form-control" name="esign_password" placeholder="Mật khẩu Quản lý QA (nếu Hủy/Nhượng bộ)">
+                                                    <button class="btn btn-outline-warning fw-semibold">Lưu quyết định</button>
                                                 </div>
                                             </form>
                                         </div>
@@ -242,14 +266,14 @@ $isQaUp = in_array($userRole, ['qa_manager', 'admin'], true);
                                     <!-- QA Manager Closure with E-Signature -->
                                     <?php if ($isQaUp): ?>
                                         <div class="col-12 border-top pt-2">
-                                            <div class="fw-semibold text-success mb-1"><i class="bi bi-pen-fill"></i> 3. Phê duyệt Đóng NCR bằng E-Signature (Cấp QA Manager)</div>
+                                            <div class="fw-semibold text-success mb-1"><i class="bi bi-pen-fill me-1"></i>3. Phê duyệt Đóng hồ sơ bằng Chữ ký số (Quản lý QA)</div>
                                             <form method="POST" action="index.php?page=ncr" class="row g-2">
                                                 <?= \App\Services\SecurityHelper::csrfField() ?>
                                                 <input type="hidden" name="update_ncr_status" value="1">
                                                 <input type="hidden" name="ncr_id" value="<?= (int)$n['id'] ?>">
                                                 <input type="hidden" name="status" value="CLOSED">
                                                 <div class="col-md-5">
-                                                    <input class="form-control form-control-sm" name="meaning_of_signature" value="Tôi (QA Manager) xác nhận toàn bộ CAPA/Rework đã hoàn tất và phê duyệt đóng NCR." required>
+                                                    <input class="form-control form-control-sm" name="meaning_of_signature" value="Tôi (Quản lý QA) xác nhận toàn bộ biện pháp khắc phục đã hoàn tất và phê duyệt đóng hồ sơ NCR." required>
                                                 </div>
                                                 <div class="col-md-4">
                                                     <input class="form-control form-control-sm" name="approval_comment" placeholder="Nhận xét thẩm tra đóng hồ sơ..." required>

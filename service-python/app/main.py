@@ -1170,8 +1170,21 @@ async def ws_live_inspect(websocket: WebSocket):
                 c = round(float(d.confidence), 4)
                 if max_conf is None or c > max_conf:
                     max_conf = c
+                dk = str(d.defect_type).lower()
+                vi_map = {
+                    "crazing": "Vết rạn chân chim", "inclusion": "Tạp chất bề mặt",
+                    "inclusion_gc10": "Tạp chất xỉ cán", "patches": "Mảng bám / Ố màu",
+                    "pitted_surface": "Rỗ bề mặt", "rolled-in_scale": "Vảy cán oxit",
+                    "rolled_in_scale": "Vảy cán oxit", "scratches": "Vết trầy xước",
+                    "crease": "Nếp gấp / Vết nhăn", "crescent_gap": "Khuyết mép lưỡi liềm",
+                    "oil_spot": "Vết dầu loang", "punching": "Lỗi đột lỗ / Thủng",
+                    "punching_hole": "Lỗi đột lỗ / Thủng", "rolled_pit": "Hố rỗ trục cán",
+                    "silk_spot": "Vết xước sợi mảnh", "waist_folding": "Nếp gấp ngang tấm",
+                    "water_spot": "Vết đọng nước", "welding_line": "Đường hàn nối băng",
+                }
                 defects_out.append({
                     "defect_type": d.defect_type,
+                    "defect_type_vi": vi_map.get(dk, vi_map.get(dk.replace("-", "_"), d.defect_type)),
                     "confidence": c,
                     "box": {
                         "x1": int(d.box.x1) + ox,
@@ -1191,7 +1204,7 @@ async def ws_live_inspect(websocket: WebSocket):
                 "defects": defects_out,
                 "processing_time_ms": elapsed_ms,
                 "sharpness_score": quality.get("sharpness_score"),
-                "lighting_status": quality.get("lighting_status"),
+                "lighting_status": {"OK": "Ổn định", "GOOD": "Ổn định", "DARK": "Thiếu sáng", "TOO_DARK": "Quá tối", "BRIGHT": "Hơi chói", "OVEREXPOSED": "Quá chói", "UNEVEN": "Không đều"}.get(str(quality.get("lighting_status") or "OK").upper(), "Ổn định"),
                 "is_blurry": bool(quality.get("is_blurry")),
             })
     except WebSocketDisconnect:

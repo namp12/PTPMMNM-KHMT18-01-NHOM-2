@@ -91,7 +91,7 @@ PY_PID=$!
 echo "[2/2] Dang chay PHP Web App tai http://127.0.0.1:8080 ..."
 (
     cd "$PHP_PUBLIC_DIR"
-    exec php -S 127.0.0.1:8080
+    exec php -d upload_max_filesize=64M -d post_max_size=64M -d max_file_uploads=200 -d max_execution_time=300 -S 127.0.0.1:8080
 ) &
 PHP_PID=$!
 

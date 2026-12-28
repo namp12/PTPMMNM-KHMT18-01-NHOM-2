@@ -702,31 +702,104 @@ class SurfaceDefectDetector:
         return defects, annotated
 
     def _draw_defect_box(self, image: np.ndarray, defect: DefectItem):
-        """Vẽ khung chữ nhật và nhãn tự động điều chỉnh tỷ lệ theo kích thước ảnh."""
+        """Vẽ khung chữ nhật và nhãn tiếng Việt (ưu tiên Unicode bằng Pillow, fallback không dấu bằng OpenCV)."""
         if cv2 is None or image is None:
             return
 
+        vi_unicode = {
+            "crazing": "Vết rạn chân chim",
+            "inclusion": "Tạp chất bề mặt",
+            "inclusion_gc10": "Tạp chất xỉ cán",
+            "patches": "Mảng bám / Ố màu",
+            "pitted_surface": "Rỗ bề mặt",
+            "rolled-in_scale": "Vảy cán oxit",
+            "rolled_in_scale": "Vảy cán oxit",
+            "scratches": "Vết trầy xước",
+            "crease": "Nếp gấp / Vết nhăn",
+            "crescent_gap": "Khuyết mép lưỡi liềm",
+            "oil_spot": "Vết dầu loang",
+            "punching": "Lỗi đột lỗ / Thủng",
+            "punching_hole": "Lỗi đột lỗ / Thủng",
+            "rolled_pit": "Hố rỗ trục cán",
+            "silk_spot": "Vết xước sợi mảnh",
+            "waist_folding": "Nếp gấp ngang tấm",
+            "water_spot": "Vết đọng nước",
+            "welding_line": "Đường hàn nối băng",
+        }
+        vi_ascii = {
+            "crazing": "Vet ran chan chim",
+            "inclusion": "Tap chat be mat",
+            "inclusion_gc10": "Tap chat xi can",
+            "patches": "Mang bam / O mau",
+            "pitted_surface": "Ro be mat",
+            "rolled-in_scale": "Vay can oxit",
+            "rolled_in_scale": "Vay can oxit",
+            "scratches": "Vet tray xuoc",
+            "crease": "Nep gap / Vet nhan",
+            "crescent_gap": "Khuyet mep luoi liem",
+            "oil_spot": "Vet dau loang",
+            "punching": "Loi dot lo / Thung",
+            "punching_hole": "Loi dot lo / Thung",
+            "rolled_pit": "Ho ro truc can",
+            "silk_spot": "Vet xuoc soi manh",
+            "waist_folding": "Nep gap ngang tam",
+            "water_spot": "Vet dong nuoc",
+            "welding_line": "Duong han noi bang",
+        }
+
         h, w = image.shape[:2]
-        scale_factor = max(0.4, min(1.1, max(h, w) / 900.0))
+        scale_factor = max(0.45, min(1.05, max(h, w) / 900.0))
         thickness = max(1, int(round(scale_factor * 2.5)))
 
         box = defect.box
+        cls_key = str(defect.defect_type).lower()
         color = DEFECT_COLORS_BGR.get(defect.defect_type, (0, 0, 230))
         cv2.rectangle(image, (box.x1, box.y1), (box.x2, box.y2), color, thickness)
 
-        label = f"{defect.defect_type} {defect.confidence:.2f}"
-        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale_factor, 1)
+        # Thử vẽ tiếng Việt có dấu bằng Pillow + font hệ thống
+        drawn_unicode = False
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+            font_candidates = [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                "C:/Windows/Fonts/arialbd.ttf",
+                "C:/Windows/Fonts/segoeui.ttf",
+            ]
+            font_path = next((fp for fp in font_candidates if os.path.isfile(fp)), None)
+            if font_path:
+                font_size = max(13, int(round(scale_factor * 20)))
+                font = ImageFont.truetype(font_path, font_size)
+                vi_text = f"{vi_unicode.get(cls_key, vi_unicode.get(cls_key.replace('-', '_'), defect.defect_type))} {int(round(defect.confidence * 100))}%"
+                pil_img = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+                draw = ImageDraw.Draw(pil_img)
+                bbox_txt = draw.textbbox((0, 0), vi_text, font=font)
+                tw = bbox_txt[2] - bbox_txt[0]
+                th = bbox_txt[3] - bbox_txt[1]
+                ly1 = max(0, box.y1 - th - 8)
+                ly2 = max(th + 8, box.y1)
+                rgb_color = (int(color[2]), int(color[1]), int(color[0]))
+                draw.rectangle([box.x1, ly1, min(w - 1, box.x1 + tw + 10), ly2], fill=rgb_color)
+                draw.text((box.x1 + 5, ly1 + 3), vi_text, font=font, fill=(255, 255, 255))
+                image[:] = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+                drawn_unicode = True
+        except Exception:
+            drawn_unicode = False
 
-        label_y1 = max(0, box.y1 - th - 8)
-        label_y2 = max(th + 8, box.y1)
-        cv2.rectangle(image, (box.x1, label_y1), (min(w - 1, box.x1 + tw + 8), label_y2), color, -1)
-        cv2.putText(
-            image,
-            label,
-            (box.x1 + 4, label_y2 - 4),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            scale_factor,
-            (255, 255, 255),
-            1,
-            cv2.LINE_AA
-        )
+        if not drawn_unicode:
+            vi_name = vi_ascii.get(cls_key, vi_ascii.get(cls_key.replace("-", "_"), defect.defect_type))
+            label = f"{vi_name} {int(round(defect.confidence * 100))}%"
+            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale_factor, 1)
+            label_y1 = max(0, box.y1 - th - 8)
+            label_y2 = max(th + 8, box.y1)
+            cv2.rectangle(image, (box.x1, label_y1), (min(w - 1, box.x1 + tw + 8), label_y2), color, -1)
+            cv2.putText(
+                image,
+                label,
+                (box.x1 + 4, label_y2 - 4),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                scale_factor,
+                (255, 255, 255),
+                1,
+                cv2.LINE_AA
+            )

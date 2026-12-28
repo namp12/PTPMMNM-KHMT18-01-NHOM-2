@@ -88,6 +88,23 @@ foreach ($batches as $bs) {
         </div>
     </div>
 
+    <!-- Quy trình kiểm soát vòng đời Lô chặt chẽ -->
+    <div class="qc-card mb-4 px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 small" style="background: var(--qc-surface-subtle);">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <span class="fw-bold text-primary"><i class="bi bi-diagram-3-fill me-1"></i>Vòng đời kiểm soát Lô chặt chẽ:</span>
+            <span class="badge bg-secondary-subtle text-body border">1. Nháp</span>
+            <i class="bi bi-arrow-right text-muted"></i>
+            <span class="badge bg-primary-subtle text-primary border">2. Đang kiểm định</span>
+            <i class="bi bi-arrow-right text-muted"></i>
+            <span class="badge bg-danger-subtle text-danger border">3. Tạm giữ (nếu vượt ngưỡng lỗi)</span>
+            <i class="bi bi-arrow-right text-muted"></i>
+            <span class="badge bg-success-subtle text-success border">4. Đã duyệt xuất (0 NCR mở + Ký số QA)</span>
+            <i class="bi bi-arrow-right text-muted"></i>
+            <span class="badge bg-dark-subtle text-body border">5. Cấp CoA &amp; Tem QR</span>
+        </div>
+        <a href="index.php?page=standards" class="small fw-semibold text-decoration-none">Cấu hình tiêu chuẩn &rarr;</a>
+    </div>
+
     <!-- Banner Gom ảnh lẻ chưa có Lô -->
     <?php if ((int)($unassignedStats['count'] ?? 0) > 0): ?>
         <div class="qc-card mb-4 p-3" style="border-left: 4px solid var(--qc-pending);">
@@ -302,7 +319,7 @@ foreach ($batches as $bs) {
                                         'notes'             => (string)($b['notes'] ?? ''),
                                     ];
                                 ?>
-                                <tr x-show="matchesRow(<?= htmlspecialchars(json_encode($batchStatus), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)($b['shift_code'] ?? '')), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($searchBlob, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+                                <tr style="<?= $batchStatus === 'HOLD' ? 'border-left: 4px solid var(--qc-defect); background: rgba(220,38,38,0.025);' : '' ?>" x-show="matchesRow(<?= htmlspecialchars(json_encode($batchStatus), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)($b['shift_code'] ?? '')), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($searchBlob, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
                                     <?php if ($canLead): ?>
                                         <td>
                                             <input type="checkbox" class="form-check-input" value="<?= (int)$b['id'] ?>" x-model="selectedIds">
@@ -343,7 +360,7 @@ foreach ($batches as $bs) {
                                         <span style="color: var(--qc-ok);" class="fw-semibold"><?= $okCount ?> Đạt</span>
                                         <span class="text-muted">·</span>
                                         <span style="color: var(--qc-defect);" class="fw-semibold"><?= $defCount ?> Lỗi (<?= htmlspecialchars((string)($b['defect_rate_pct'] ?? $defRate), ENT_QUOTES, 'UTF-8') ?>%)</span>
-                                        <div class="text-muted mt-1">Pass <?= htmlspecialchars((string)($b['pass_rate_pct'] ?? 0), ENT_QUOTES, 'UTF-8') ?>%</div>
+                                        <div class="text-muted mt-1">Tỷ lệ đạt <?= htmlspecialchars((string)($b['pass_rate_pct'] ?? 0), ENT_QUOTES, 'UTF-8') ?>%</div>
                                     </td>
                                     <td class="small">
                                         <div class="text-muted">Lỗi chính: <strong><?= htmlspecialchars((string)($b['top_defect_name'] ?? 'Chưa có lỗi'), ENT_QUOTES, 'UTF-8') ?></strong> (<?= (int)($b['top_defect_count'] ?? 0) ?>)</div>
@@ -360,8 +377,8 @@ foreach ($batches as $bs) {
                                                     <select name="recommended_action" class="form-select form-select-sm mb-1">
                                                         <option value="<?= htmlspecialchars($suggested, ENT_QUOTES, 'UTF-8') ?>">Đề xuất: <?= htmlspecialchars($suggested, ENT_QUOTES, 'UTF-8') ?></option>
                                                         <option value="REINSPECT">Kiểm tra lại</option>
-                                                        <option value="REWORK">Rework</option>
-                                                        <option value="SCRAP">Scrap</option>
+                                                        <option value="REWORK">Sửa lại</option>
+                                                        <option value="SCRAP">Hủy bỏ</option>
                                                         <option value="HOLD">Tạm giữ</option>
                                                         <option value="PASS">Cho qua</option>
                                                     </select>
@@ -373,11 +390,13 @@ foreach ($batches as $bs) {
                                     </td>
                                     <td>
                                         <?php if (in_array($batchStatus, ['COMPLETED', 'RELEASED', 'CLOSED'], true)): ?>
-                                            <span class="status-pill status-ok font-mono"><?= htmlspecialchars($batchStatus, ENT_QUOTES, 'UTF-8') ?></span>
+                                            <span class="status-pill status-ok"><?= htmlspecialchars(\App\Services\DefectTranslator::statusVi($batchStatus), ENT_QUOTES, 'UTF-8') ?></span>
+                                            <div class="mt-1"><a href="index.php?page=batch_qr_label&batch_no=<?= urlencode((string)$b['batch_no']) ?>" target="_blank" class="small text-success text-decoration-none"><i class="bi bi-qr-code"></i> Tem QR / CoA</a></div>
                                         <?php elseif ($batchStatus === 'HOLD'): ?>
-                                            <span class="status-pill status-defect font-mono">HOLD</span>
+                                            <span class="status-pill status-defect"><?= htmlspecialchars(\App\Services\DefectTranslator::statusVi($batchStatus), ENT_QUOTES, 'UTF-8') ?></span>
+                                            <div class="text-danger mt-1" style="font-size:0.72rem;"><i class="bi bi-lock-fill"></i> Khóa xuất CoA</div>
                                         <?php elseif ($batchStatus === 'PARTIAL_RELEASE'): ?>
-                                            <span class="status-pill status-pending font-mono">PARTIAL_RELEASE</span>
+                                            <span class="status-pill status-pending"><?= htmlspecialchars(\App\Services\DefectTranslator::statusVi($batchStatus), ENT_QUOTES, 'UTF-8') ?></span>
                                         <?php elseif ($batchStatus === 'ARCHIVED'): ?>
                                             <span class="status-pill status-neutral font-mono">ARCHIVED</span>
                                         <?php else: ?>

@@ -27,30 +27,30 @@ ob_start();
                 <h1 class="fw-bold text-white mb-3" style="font-size: 2.25rem; letter-spacing: -0.03em; line-height: 1.18;">
                     Kiểm định khuyết tật bề mặt chính xác theo thời gian thực.
                 </h1>
-                <p style="color: #94a3b8; font-size: 0.96rem; line-height: 1.65;">
-                    Phát hiện tự động 6 nhóm lỗi bề mặt công nghiệp, hiệu chỉnh ngưỡng tin cậy động, so sánh trực quan Trước / Sau và lưu vết kiểm định chuẩn ISO cho từng lô sản xuất.
+                <p style="color: #cbd5e1; font-size: 0.98rem; line-height: 1.7;">
+                    Phát hiện tự động <strong>15 lớp khuyết tật bề mặt</strong> theo thời gian thực, quản lý vòng đời lô sản xuất, cảnh báo dừng chuyền Andon, báo cáo 8D và cấp chứng nhận CoA / Tem QR chuẩn doanh nghiệp.
                 </p>
             </div>
         </div>
 
-        <div class="row g-3" style="max-width: 520px;">
+        <div class="row g-3" style="max-width: 540px;">
             <div class="col-6">
-                <div class="p-3 rounded-3" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(148,163,184,0.16);">
-                    <div class="font-mono fw-bold fs-4 text-white">6 Classes</div>
-                    <div class="small" style="color: #94a3b8;">Crazing · Inclusion · Patches · Pitted · Rolled · Scratches</div>
+                <div class="p-3 rounded-3" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(148,163,184,0.2);">
+                    <div class="fw-bold fs-4 text-white">15 Lớp Lỗi</div>
+                    <div class="small" style="color: #cbd5e1;">Vết xước · Vết rạn · Rỗ bề mặt · Mảng bám · Vảy cán · Vết dầu...</div>
                 </div>
             </div>
             <div class="col-6">
-                <div class="p-3 rounded-3" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(148,163,184,0.16);">
-                    <div class="font-mono fw-bold fs-4 text-white">Active QC</div>
-                    <div class="small" style="color: #94a3b8;">Xác nhận thủ công, Hold lô hàng &amp; xuất dataset YOLO</div>
+                <div class="p-3 rounded-3" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(148,163,184,0.2);">
+                    <div class="fw-bold fs-4 text-white">Chuẩn QMS</div>
+                    <div class="small" style="color: #cbd5e1;">Báo cáo Giám đốc · Quản lý Lô &amp; CoA · Camera Realtime &amp; Tem QR</div>
                 </div>
             </div>
         </div>
 
-        <div class="d-flex justify-content-between align-items-center pt-3 border-top" style="border-color: rgba(148,163,184,0.14) !important; color: #64748b; font-size: 0.78rem;">
-            <span>FIT4111 · Topic 23 · Nhóm 2</span>
-            <span class="font-mono">PHP 8 + FastAPI</span>
+        <div class="d-flex justify-content-between align-items-center pt-3 border-top" style="border-color: rgba(148,163,184,0.18) !important; color: #94a3b8; font-size: 0.82rem;">
+            <span>FIT4111 · Đề tài 23 · Nhóm 2</span>
+            <span>PHP 8 + YOLOv8 FastAPI</span>
         </div>
     </section>
 

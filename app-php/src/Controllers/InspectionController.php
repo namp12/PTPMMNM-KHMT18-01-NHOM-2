@@ -112,6 +112,39 @@ class InspectionController
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = $registryModel->getActiveDefaultThreshold();
 
+        // Lấy 12 ảnh mẫu đa dạng nhiều lớp lỗi (xước, rạn, rỗ, mảng bám, tạp chất, vảy cán...) cho Camera Giả Lập
+        $demoCameraSamples = [];
+        $datasetsRoot = realpath(__DIR__ . '/../../../data/datasets');
+        if ($datasetsRoot && is_dir($datasetsRoot)) {
+            $scanDirs = [
+                $datasetsRoot . '/neu-det-yolo/images/val',
+                $datasetsRoot . '/neu-det-yolo/images/train',
+                $datasetsRoot . '/merged-surface-15/images/val',
+            ];
+            $byPrefix = [];
+            foreach ($scanDirs as $sd) {
+                if (!is_dir($sd)) continue;
+                foreach (scandir($sd) ?: [] as $fn) {
+                    $ext = strtolower(pathinfo($fn, PATHINFO_EXTENSION));
+                    if (!in_array($ext, ['jpg', 'jpeg', 'png'], true)) continue;
+                    $prefix = strtolower(explode('_', $fn)[0] ?? 'other');
+                    if (count($byPrefix[$prefix] ?? []) >= 2) continue;
+                    $rel = ltrim(str_replace('\\', '/', substr($sd . DIRECTORY_SEPARATOR . $fn, strlen($datasetsRoot))), '/');
+                    $byPrefix[$prefix][] = 'index.php?page=dataset_sample&path=' . rawurlencode($rel);
+                    if (count($byPrefix) >= 8) {
+                        $totalNow = array_sum(array_map('count', $byPrefix));
+                        if ($totalNow >= 12) break 2;
+                    }
+                }
+            }
+            foreach ($byPrefix as $list) {
+                foreach ($list as $url) {
+                    $demoCameraSamples[] = $url;
+                    if (count($demoCameraSamples) >= 12) break 2;
+                }
+            }
+        }
+
         require __DIR__ . '/../../templates/inspection/live_camera_station.php';
     }
 
@@ -682,7 +715,10 @@ class InspectionController
         $batchResults = [];
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            if (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            $contentLen = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+            if ($contentLen > 0 && empty($_POST) && empty($_FILES)) {
+                $error = 'Tệp .ZIP vượt quá giới hạn post_max_size của PHP (' . ini_get('post_max_size') . '). Hãy khởi động lại bằng scripts/start_qc_station.sh để mở giới hạn 64 MB.';
+            } elseif (!SecurityHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
                 $error = 'Phiên gửi biểu mẫu không hợp lệ (CSRF). Vui lòng tải lại trang.';
             } else {
                 $prefixCode = trim($_POST['code_prefix'] ?? 'PROD');
@@ -694,10 +730,13 @@ class InspectionController
                 $enhanceContrast = isset($_POST['enhance_contrast']);
                 $tiledInference = isset($_POST['tiled_inference']);
 
+                $zipErrCode = (int)($_FILES['zip_archive']['error'] ?? UPLOAD_ERR_NO_FILE);
                 $hasMultiFiles = !empty($_FILES['surface_images']['name'][0]);
-                $hasZip = !empty($_FILES['zip_archive']['tmp_name']) && ($_FILES['zip_archive']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+                $hasZip = !empty($_FILES['zip_archive']['tmp_name']) && $zipErrCode === UPLOAD_ERR_OK;
 
-                if (!preg_match('/^[A-Za-z0-9._-]{1,40}$/', $prefixCode)) {
+                if ($zipErrCode === UPLOAD_ERR_INI_SIZE || $zipErrCode === UPLOAD_ERR_FORM_SIZE) {
+                    $error = 'Tệp .ZIP lớn hơn giới hạn upload_max_filesize của PHP hiện tại (' . ini_get('upload_max_filesize') . '). Hãy khởi động lại server bằng scripts/start_qc_station.sh (đã nâng lên 64M).';
+                } elseif (!preg_match('/^[A-Za-z0-9._-]{1,40}$/', $prefixCode)) {
                     $error = 'Tiền tố mã sản phẩm chỉ gồm chữ, số, dấu (- _ .) và dài tối đa 40 ký tự.';
                 } elseif ($confThreshold < 0.05 || $confThreshold > 0.99) {
                     $error = 'Ngưỡng tin cậy phải nằm trong khoảng 0.05 – 0.99.';
@@ -708,11 +747,11 @@ class InspectionController
                     $tempExtractedFiles = [];
                     $maxUploadBytes = ((int)(getenv('MAX_UPLOAD_MB') ?: 10)) * 1024 * 1024;
 
-                    if ($hasZip && class_exists('ZipArchive')) {
+                    if ($hasZip) {
                         $zipSize = (int)($_FILES['zip_archive']['size'] ?? 0);
                         if ($zipSize <= 0 || $zipSize > 50 * 1024 * 1024) {
                             $error = 'Gói nén .ZIP vượt quá giới hạn 50 MB.';
-                        } else {
+                        } elseif (class_exists('ZipArchive')) {
                             $za = new \ZipArchive();
                             if ($za->open($_FILES['zip_archive']['tmp_name']) === true) {
                                 $totalUncompressed = 0;
@@ -754,6 +793,37 @@ class InspectionController
                                 $za->close();
                             } else {
                                 $error = 'Không thể giải nén tệp .ZIP tải lên.';
+                            }
+                        } else {
+                            // Fallback an toàn dùng Python3 zipfile stdlib khi máy chủ PHP chưa cài php-zip
+                            $extractDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qczip_dir_' . bin2hex(random_bytes(6));
+                            @mkdir($extractDir, 0700, true);
+                            $pyHelper = realpath(__DIR__ . '/../../../scripts/extract_zip_safe.py');
+                            $outLines = [];
+                            $exitCode = 1;
+                            if ($pyHelper && is_file($pyHelper)) {
+                                $cmd = 'python3 ' . escapeshellarg($pyHelper) . ' ' . escapeshellarg((string)$_FILES['zip_archive']['tmp_name']) . ' ' . escapeshellarg($extractDir) . ' ' . (int)$maxUploadBytes . ' 2>&1';
+                                @exec($cmd, $outLines, $exitCode);
+                            }
+                            if ($exitCode === 0 && is_dir($extractDir)) {
+                                $extracted = scandir($extractDir) ?: [];
+                                sort($extracted);
+                                foreach ($extracted as $ef) {
+                                    if ($ef === '.' || $ef === '..') continue;
+                                    $fullEf = $extractDir . DIRECTORY_SEPARATOR . $ef;
+                                    if (!is_file($fullEf)) continue;
+                                    $tempExtractedFiles[] = $fullEf;
+                                    $candidateItems[] = [
+                                        'name'     => preg_replace('/^\d{2}_/', '', $ef) ?: $ef,
+                                        'type'     => 'image/jpeg',
+                                        'tmp_name' => $fullEf,
+                                        'error'    => UPLOAD_ERR_OK,
+                                        'size'     => (int)filesize($fullEf),
+                                    ];
+                                }
+                                $tempExtractedFiles[] = $extractDir;
+                            } else {
+                                $error = 'Không thể giải nén tệp .ZIP (thiếu php-zip và python3).';
                             }
                         }
                     }

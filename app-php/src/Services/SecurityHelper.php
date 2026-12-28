@@ -110,8 +110,9 @@ class SecurityHelper
             "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; " .
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; " .
             "font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com data:; " .
-            "img-src 'self' data: blob:; " .
-            "connect-src 'self';"
+            "img-src 'self' data: blob: https://api.qrserver.com; " .
+            "media-src 'self' blob:; " .
+            "connect-src 'self' ws://127.0.0.1:8000 ws://localhost:8000 http://127.0.0.1:8000 http://localhost:8000;"
         );
     }
 

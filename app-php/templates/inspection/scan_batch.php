@@ -313,7 +313,7 @@ $suggestedNewBatch = 'BATCH-' . date('Ymd-Hi');
                 <h2 class="qc-card-title"><i class="bi bi-file-earmark-zip text-primary"></i><span>Tải lên gói nén .ZIP chứa nhiều ảnh sản phẩm</span></h2>
             </div>
             <div class="qc-card-body">
-                <form method="POST" action="index.php?page=inspection_batch" enctype="multipart/form-data">
+                <form method="POST" action="index.php?page=inspection_batch" enctype="multipart/form-data" @submit="zipUploading = true">
                     <?= \App\Services\SecurityHelper::csrfField() ?>
                     <input type="hidden" name="code_prefix" :value="codePrefix">
                     <input type="hidden" name="batch_no" :value="batchNo">
@@ -326,10 +326,11 @@ $suggestedNewBatch = 'BATCH-' . date('Ymd-Hi');
                     <div class="mb-3">
                         <label class="form-label">Chọn tệp <code>.zip</code> chứa các ảnh JPG/PNG/BMP (tối đa 50 ảnh / 50 MB) *</label>
                         <input type="file" name="zip_archive" class="form-control" accept=".zip" required>
-                        <div class="form-text small">Hệ thống tự động kiểm tra chống Zip-Slip/Zip-Bomb, giải nén an toàn, lưu SHA-256 từng ảnh và gắn thẳng vào Lô đã chọn ở mục 1.</div>
+                        <div class="form-text small">Hệ thống tự động kiểm tra chống Zip-Slip/Zip-Bomb, giải nén an toàn (không cần php-zip), lưu mã băm SHA-256 từng ảnh và gắn thẳng vào Lô đã chọn ở mục 1.</div>
                     </div>
-                    <button type="submit" class="btn btn-primary px-4 fw-semibold">
-                        <i class="bi bi-cloud-upload me-1"></i>Giải nén &amp; Kiểm định toàn bộ gói .ZIP
+                    <button type="submit" class="btn btn-primary px-4 fw-semibold" :disabled="zipUploading">
+                        <span x-show="!zipUploading"><i class="bi bi-cloud-upload me-1"></i>Giải nén &amp; Kiểm định toàn bộ gói .ZIP</span>
+                        <span x-show="zipUploading" x-cloak><span class="spinner-border spinner-border-sm me-1"></span>Đang giải nén &amp; quét AI toàn bộ gói .ZIP, vui lòng đợi...</span>
                     </button>
                 </form>
             </div>
@@ -353,6 +354,7 @@ function multiImageStation() {
         queue: [],
         running: false,
         paused: false,
+        zipUploading: false,
         viewLayout: 'grid',
         resultFilter: 'ALL',
         doneCount: 0,

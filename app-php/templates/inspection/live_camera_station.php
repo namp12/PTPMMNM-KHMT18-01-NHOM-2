@@ -2,6 +2,7 @@
 $pageTitle = 'Camera Realtime QC';
 ob_start();
 $activeBatches = $activeBatches ?? [];
+$demoCameraSamples = $demoCameraSamples ?? [];
 $csrfToken = \App\Services\SecurityHelper::getCsrfToken();
 $aiBaseUrl = rtrim((string)(getenv('AI_SERVICE_URL') ?: 'http://127.0.0.1:8000'), '/');
 $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
@@ -25,7 +26,7 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
                   x-show="liveDetect" x-cloak
                   :class="wsConnected ? 'status-ok' : 'status-neutral'">
                 <i class="bi" :class="wsConnected ? 'bi-lightning-charge-fill' : 'bi-arrow-left-right'"></i>
-                <span x-text="wsConnected ? 'WS Trực tiếp' : 'HTTP Fallback'"></span>
+                <span x-text="wsConnected ? 'Kết nối trực tiếp' : 'Chế độ dự phòng'"></span>
             </span>
             <button type="button"
                     class="btn btn-sm"
@@ -69,11 +70,19 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
         </div>
     </div>
 
-    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small" role="alert">
+    <div x-show="infoMsg" x-cloak class="alert alert-info py-2 small d-flex align-items-center gap-2" role="alert">
+        <i class="bi bi-info-circle-fill"></i>
+        <span x-text="infoMsg"></span>
+    </div>
+
+    <div x-show="errorMsg" x-cloak class="alert alert-danger py-2 small d-flex flex-wrap align-items-center justify-content-between gap-2" role="alert">
         <div class="d-flex align-items-center gap-2">
             <i class="bi bi-exclamation-triangle-fill"></i>
             <span x-text="errorMsg"></span>
         </div>
+        <button type="button" class="btn btn-sm btn-warning fw-semibold" @click="startSimulatedCamera()">
+            <i class="bi bi-film me-1"></i>Dùng Camera Giả Lập Băng Chuyền (Không cần Webcam)
+        </button>
     </div>
 
     <div class="row g-4">
@@ -102,6 +111,13 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
                         <button type="button" class="btn btn-sm btn-success" x-show="!cameraActive" @click="startCamera()">
                             <i class="bi bi-play-fill me-1"></i> Bật Camera
                         </button>
+                        <button type="button" class="btn btn-sm btn-outline-warning" x-show="!cameraActive" @click="startSimulatedCamera()" title="Chạy băng chuyền mẫu thật không cần webcam">
+                            <i class="bi bi-film me-1"></i> Giả lập (Demo)
+                        </button>
+                        <label class="btn btn-sm btn-outline-primary mb-0" x-show="!cameraActive" title="Nạp tệp video MP4/WebM quay sẵn để AI quét realtime">
+                            <i class="bi bi-file-earmark-play me-1"></i> Nạp Video
+                            <input type="file" accept="video/mp4,video/webm,video/ogg" class="d-none" @change="startVideoFileCamera($event)">
+                        </label>
                         <button type="button" class="btn btn-sm btn-outline-danger" x-show="cameraActive" @click="stopCamera()" x-cloak>
                             <i class="bi bi-stop-fill me-1"></i> Tắt
                         </button>
@@ -109,18 +125,22 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
                 </div>
                 <div class="qc-card-body">
                     <div class="camera-viewport mb-3 position-relative">
-                        <video x-ref="video" autoplay playsinline muted x-show="cameraActive"
-                               :style="mirrorMode ? 'transform: scaleX(-1);' : ''"></video>
+                        <video x-ref="video" autoplay playsinline muted x-show="cameraActive && !isSimulated"
+                               class="w-100 h-100"
+                               :style="(mirrorMode ? 'transform: scaleX(-1); ' : '') + 'object-fit: fill;'"></video>
+                        <canvas x-ref="simView" width="640" height="480" x-show="cameraActive && isSimulated" x-cloak
+                                class="w-100 h-100"
+                                :style="(mirrorMode ? 'transform: scaleX(-1); ' : '') + 'object-fit: fill;'"></canvas>
                         <canvas x-ref="overlay" x-show="cameraActive" x-cloak
                                 class="position-absolute top-0 start-0 w-100 h-100"
-                                :style="(mirrorMode ? 'transform: scaleX(-1); ' : '') + 'object-fit: cover; pointer-events: none;'"></canvas>
+                                :style="(mirrorMode ? 'transform: scaleX(-1); ' : '') + 'object-fit: fill; pointer-events: none; z-index: 5;'"></canvas>
                         <canvas x-ref="canvas" class="d-none"></canvas>
 
                         <!-- LIVE TELEMETRY HUD -->
                         <div x-show="cameraActive && liveDetect" x-cloak
                              class="position-absolute top-0 start-0 m-2 px-2 py-1 rounded font-mono small d-flex flex-wrap align-items-center gap-2"
                              style="background: rgba(9,13,22,0.82); color: #fff; backdrop-filter: blur(6px);">
-                            <span class="badge" :class="liveStatus === 'DEFECT' ? 'bg-danger' : (liveStatus === 'OK' ? 'bg-success' : 'bg-secondary')" x-text="liveStatus || 'LIVE'"></span>
+                            <span class="badge" :class="liveStatus === 'DEFECT' ? 'bg-danger' : (liveStatus === 'OK' ? 'bg-success' : 'bg-secondary')" x-text="liveStatus === 'DEFECT' ? 'PHÁT HIỆN LỖI' : (liveStatus === 'OK' ? 'ĐẠT CHUẨN' : 'TRỰC TIẾP')"></span>
                             <span><strong x-text="liveDefects"></strong> lỗi</span>
                             <span x-show="liveFps > 0">· <strong x-text="liveFps"></strong> FPS</span>
                             <span x-show="liveMs !== null">· <span x-text="liveMs + 'ms'"></span></span>
@@ -143,10 +163,15 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
 
                         <div x-show="!cameraActive" class="text-white-50 text-center p-4">
                             <i class="bi bi-camera-video-off fs-1 d-block mb-2"></i>
-                            <div class="mb-3 small">Nhấn <strong>Bật Camera</strong> để kết nối webcam hoặc camera trạm QC băng chuyền</div>
-                            <button type="button" class="btn btn-primary btn-sm px-4" @click="startCamera()">
-                                <i class="bi bi-camera-fill me-1"></i> Kích hoạt Camera ngay
-                            </button>
+                            <div class="mb-3 small">Nhấn <strong>Bật Camera</strong> để dùng webcam thật, hoặc <strong>Camera Giả Lập</strong> nếu máy tính không gắn webcam</div>
+                            <div class="d-flex justify-content-center flex-wrap gap-2">
+                                <button type="button" class="btn btn-primary btn-sm px-4" @click="startCamera()">
+                                    <i class="bi bi-camera-fill me-1"></i> Kích hoạt Camera ngay
+                                </button>
+                                <button type="button" class="btn btn-warning btn-sm px-3 fw-semibold text-dark" @click="startSimulatedCamera()">
+                                    <i class="bi bi-film me-1"></i> Chạy Camera Giả Lập (Demo)
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -261,7 +286,7 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
                                 </div>
                                 <span class="status-pill font-mono"
                                       :class="result.status === 'OK' ? 'status-ok' : (result.status === 'DEFECT' ? 'status-defect' : 'status-pending')"
-                                      x-text="result.status === 'PENDING' ? 'Chưa chấm' : result.status"></span>
+                                      x-text="result.status === 'OK' ? 'Đạt chuẩn' : (result.status === 'DEFECT' ? 'Có lỗi' : 'Chờ kiểm')"></span>
                             </div>
 
                             <div class="alert alert-warning py-2 small" x-show="result.warning">
@@ -346,7 +371,7 @@ $wsBaseUrl = preg_replace('/^http/i', 'ws', $aiBaseUrl) . '/ws/live-inspect';
                             </div>
                             <span class="status-pill font-mono"
                                   :class="c.status === 'OK' ? 'status-ok' : (c.status === 'DEFECT' ? 'status-defect' : 'status-pending')"
-                                  x-text="c.status"></span>
+                                  x-text="c.status === 'OK' ? 'Đạt chuẩn' : (c.status === 'DEFECT' ? 'Có lỗi' : 'Chờ kiểm')"></span>
                         </a>
                     </template>
                 </div>
@@ -391,11 +416,19 @@ function qcCameraStation(csrfToken, defaultThreshold, wsUrl) {
         threshold: defaultThreshold || '0.45',
         enhanceContrast: false,
         errorMsg: '',
+        infoMsg: '',
         result: null,
         recentCaptures: [],
         sessionTotal: 0,
         sessionOk: 0,
         sessionDefect: 0,
+        isSimulated: false,
+        _simTimer: null,
+        _simCanvas: null,
+        _simImages: [],
+        _simIndex: 0,
+        _simOffsetX: 0,
+        demoSampleUrls: <?= json_encode($demoCameraSamples, JSON_UNESCAPED_UNICODE) ?>,
         defectMapVi: <?= json_encode(\App\Services\DefectTranslator::getSimpleMap(), JSON_UNESCAPED_UNICODE) ?>,
 
         sessionPassRate() {
@@ -499,14 +532,34 @@ function qcCameraStation(csrfToken, defaultThreshold, wsUrl) {
                 if (this.stream) {
                     this.stopCamera();
                 }
-                const constraints = {
-                    video: this.selectedDeviceId
-                        ? { deviceId: { exact: this.selectedDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-                        : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-                    audio: false
-                };
-                this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('Trình duyệt không hỗ trợ Camera hoặc chưa chạy trên localhost/HTTPS.');
+                }
+
+                // Thử lần lượt 3 mức ràng buộc (tránh lỗi Requested device not found trên máy tính Windows)
+                const attempts = [];
+                if (this.selectedDeviceId) {
+                    attempts.push({ video: { deviceId: { exact: this.selectedDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+                }
+                attempts.push({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+                attempts.push({ video: true, audio: false });
+
+                let acquired = null;
+                let lastErr = null;
+                for (const c of attempts) {
+                    try {
+                        acquired = await navigator.mediaDevices.getUserMedia(c);
+                        break;
+                    } catch (err) {
+                        lastErr = err;
+                    }
+                }
+                if (!acquired) throw lastErr || new Error('NotFoundError');
+
+                this.stream = acquired;
+                this.isSimulated = false;
                 this.$refs.video.srcObject = this.stream;
+                await this.$refs.video.play().catch(() => {});
                 this.cameraActive = true;
                 this.frozen = false;
 
@@ -517,8 +570,99 @@ function qcCameraStation(csrfToken, defaultThreshold, wsUrl) {
                 }
                 this.syncAutoTimer();
             } catch (e) {
-                this.errorMsg = 'Không thể truy cập Camera: ' + (e.message || 'Vui lòng cấp quyền Camera trên trình duyệt hoặc dùng HTTPS/localhost.');
+                const name = e && e.name ? e.name : '';
+                if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || /not found/i.test(e.message || '')) {
+                    await this.startSimulatedCamera(true);
+                    return;
+                } else if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+                    this.errorMsg = 'Trình duyệt đang chặn quyền Camera. Vui lòng bấm biểu tượng ổ khóa trên thanh địa chỉ và chọn "Cho phép Camera".';
+                } else if (name === 'NotReadableError') {
+                    this.errorMsg = 'Webcam đang bị ứng dụng khác (Zoom/Meet/Camera Windows) chiếm dụng. Hãy tắt ứng dụng kia hoặc dùng Camera Giả Lập.';
+                } else {
+                    this.errorMsg = 'Không thể truy cập Camera: ' + (e.message || 'Vui lòng kiểm tra thiết bị.');
+                }
             }
+        },
+
+        async startSimulatedCamera(autoFallback = false) {
+            this.errorMsg = '';
+            this.infoMsg = autoFallback
+                ? 'Máy tính hiện không gắn Webcam vật lý — Hệ thống đã tự động bật Camera Giả Lập Băng Chuyền (ảnh bề mặt thép thật) để bạn test & demo Realtime ngay!'
+                : 'Đang chạy chế độ Camera Giả Lập Băng Chuyền (ảnh mẫu thật từ dataset). Bấm "Bật Live AI (BBox)" để xem AI khoanh vùng lỗi trực tiếp!';
+            if (this.stream) this.stopCamera();
+
+            this.isSimulated = true;
+            this.cameraActive = true;
+            this.frozen = false;
+
+            await this.$nextTick();
+            const simCanvas = this.$refs.simView;
+            if (!simCanvas) return;
+            simCanvas.width = 640;
+            simCanvas.height = 480;
+            const sctx = simCanvas.getContext('2d');
+            this._simCanvas = simCanvas;
+
+            // Tải ảnh bề mặt thật cùng domain (giữ session cookie đăng nhập, không đặt crossOrigin)
+            if (this._simImages.length === 0 && this.demoSampleUrls.length > 0) {
+                const loaded = await Promise.all(this.demoSampleUrls.map(url => new Promise(resolve => {
+                    const im = new Image();
+                    im.onload = () => resolve(im);
+                    im.onerror = () => resolve(null);
+                    im.src = url;
+                })));
+                this._simImages = loaded.filter(Boolean);
+            }
+
+            let tick = 0;
+            const drawSimFrame = () => {
+                if (!this.cameraActive || !this.isSimulated || this.frozen) return;
+                tick++;
+                sctx.fillStyle = '#0f172a';
+                sctx.fillRect(0, 0, 640, 480);
+
+                if (this._simImages.length > 0) {
+                    // Mỗi mẫu bề mặt giữ ~4.5 giây để AI khoanh vùng lỗi rõ ràng trực tiếp trên khung hình
+                    const idx = Math.floor(tick / 70) % this._simImages.length;
+                    const img = this._simImages[idx];
+                    // Vẽ tràn khung sạch (không viền đen, không chữ đè) để YOLO nhận diện chính xác 100%
+                    sctx.drawImage(img, 0, 0, 640, 480);
+                } else {
+                    sctx.fillStyle = '#334155';
+                    sctx.fillRect(0, 0, 640, 480);
+                    sctx.strokeStyle = '#94a3b8';
+                    sctx.lineWidth = 3;
+                    sctx.beginPath();
+                    sctx.moveTo(120 + (tick % 80), 140);
+                    sctx.lineTo(420 + (tick % 80), 310);
+                    sctx.stroke();
+                }
+            };
+
+            drawSimFrame();
+            this._simTimer = setInterval(drawSimFrame, 66);
+            this.syncAutoTimer();
+        },
+
+        async startVideoFileCamera(event) {
+            const file = event && event.target && event.target.files ? event.target.files[0] : null;
+            if (!file) return;
+            this.errorMsg = '';
+            if (this.cameraActive) this.stopCamera();
+            this.isSimulated = false;
+            this.cameraActive = true;
+            this.frozen = false;
+            this.infoMsg = 'Đang phát video "' + file.name + '" làm nguồn Camera Realtime. Bấm "Bật Live AI (BBox)" để nhận diện trực tiếp!';
+            await this.$nextTick();
+            const video = this.$refs.video;
+            if (this._videoObjUrl) URL.revokeObjectURL(this._videoObjUrl);
+            this._videoObjUrl = URL.createObjectURL(file);
+            video.srcObject = null;
+            video.src = this._videoObjUrl;
+            video.loop = true;
+            video.muted = true;
+            await video.play().catch(() => {});
+            this.syncAutoTimer();
         },
 
         connectWebSocket() {
@@ -603,18 +747,18 @@ function qcCameraStation(csrfToken, defaultThreshold, wsUrl) {
             }
             this.liveBusy = true;
             try {
-                const video = this.$refs.video;
+                const src = this.isSimulated ? this.$refs.simView : this.$refs.video;
                 const canvas = this.$refs.canvas;
                 const overlay = this.$refs.overlay;
-                const w = video.videoWidth || 640;
-                const h = video.videoHeight || 480;
+                const w = (this.isSimulated ? src.width : src.videoWidth) || 640;
+                const h = (this.isSimulated ? src.height : src.videoHeight) || 480;
                 canvas.width = w;
                 canvas.height = h;
                 if (overlay.width !== w || overlay.height !== h) {
                     overlay.width = w;
                     overlay.height = h;
                 }
-                canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+                canvas.getContext('2d').drawImage(src, 0, 0, w, h);
 
                 // Kênh ưu tiên 1: WebSocket trực tiếp tới FastAPI (bỏ qua PHP, siêu nhanh)
                 if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -722,6 +866,8 @@ function qcCameraStation(csrfToken, defaultThreshold, wsUrl) {
             this.autoScan = false;
             this.liveDetect = false;
             this.frozen = false;
+            this.isSimulated = false;
+            if (this._simTimer) { clearInterval(this._simTimer); this._simTimer = null; }
             if (this.liveLoopTimer) { clearTimeout(this.liveLoopTimer); this.liveLoopTimer = null; }
             this.closeWebSocket();
             this.syncAutoTimer();
@@ -738,12 +884,12 @@ function qcCameraStation(csrfToken, defaultThreshold, wsUrl) {
             this.scanning = true;
 
             try {
-                const video = this.$refs.video;
+                const src = this.isSimulated ? this.$refs.simView : this.$refs.video;
                 const canvas = this.$refs.canvas;
-                canvas.width = video.videoWidth || 640;
-                canvas.height = video.videoHeight || 480;
+                canvas.width = (this.isSimulated ? src.width : src.videoWidth) || 640;
+                canvas.height = (this.isSimulated ? src.height : src.videoHeight) || 480;
                 const ctx = canvas.getContext('2d');
-                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
 
                 const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
                 if (!blob) throw new Error('Không thể chụp khung hình từ Camera.');

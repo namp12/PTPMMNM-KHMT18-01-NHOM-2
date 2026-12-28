@@ -10,9 +10,9 @@ $canQa = in_array($userRole, ['qa_manager', 'admin'], true);
 ?>
 <div class="page-header">
     <div>
-        <div class="page-eyebrow"><i class="bi bi-shield-lock"></i><span>Factory Shift Operations, Golden Sample, Shift Lock &amp; OCAP Andon</span></div>
+        <div class="page-eyebrow"><i class="bi bi-shield-lock"></i><span>Quản trị Ca Sản xuất, Mẫu Chuẩn Đầu Ca, Khóa Sổ &amp; Dừng Chuyền</span></div>
         <h1 class="page-title">Vận Hành Ca, Khóa Sổ Ca &amp; Cảnh Báo Dừng Chuyền (Andon)</h1>
-        <p class="page-subtitle">Kiểm tra mẫu chuẩn <strong>Golden Sample</strong> đầu ca, chốt sổ đóng băng cuối ca (<strong>Shift Lock</strong>), duyệt phiếu điều chỉnh (<strong>Amendment</strong>) và xử lý <strong>OCAP / Anti-Bypass</strong></p>
+        <p class="page-subtitle">Kiểm tra <strong>Mẫu chuẩn đầu ca</strong>, chốt sổ đóng băng cuối ca, duyệt phiếu yêu cầu điều chỉnh và xử lý cảnh báo dừng chuyền / chống gian lận</p>
     </div>
 </div>
 
@@ -69,13 +69,13 @@ $canQa = in_array($userRole, ['qa_manager', 'admin'], true);
                                 <strong><?= htmlspecialchars((string)$sh['shift_date'], ENT_QUOTES, 'UTF-8') ?></strong> · <?= htmlspecialchars((string)$sh['shift_code'], ENT_QUOTES, 'UTF-8') ?>
                                 <div class="text-muted"><?= htmlspecialchars((string)$sh['production_line'], ENT_QUOTES, 'UTF-8') ?></div>
                             </td>
-                            <td class="small font-mono">
-                                OK: <span class="<?= !empty($sh['golden_ok_passed']) ? 'text-success fw-bold' : 'text-danger' ?>"><?= !empty($sh['golden_ok_passed']) ? 'PASS' : 'CHƯA TEST' ?></span>
-                                · NG: <span class="<?= !empty($sh['golden_ng_passed']) ? 'text-success fw-bold' : 'text-danger' ?>"><?= !empty($sh['golden_ng_passed']) ? 'DETECTED' : 'CHƯA TEST' ?></span>
+                            <td class="small">
+                                Mẫu Đạt: <span class="<?= !empty($sh['golden_ok_passed']) ? 'text-success fw-bold' : 'text-danger' ?>"><?= !empty($sh['golden_ok_passed']) ? 'Đạt chuẩn' : 'Chưa thử' ?></span>
+                                · Mẫu Lỗi: <span class="<?= !empty($sh['golden_ng_passed']) ? 'text-success fw-bold' : 'text-danger' ?>"><?= !empty($sh['golden_ng_passed']) ? 'Đã bắt lỗi' : 'Chưa thử' ?></span>
                             </td>
                             <td>
-                                <span class="status-pill font-mono <?= $st === 'STATION_READY' ? 'status-ok' : ($st === 'LOCKED' ? 'status-defect' : 'status-pending') ?>">
-                                    <?= htmlspecialchars($st, ENT_QUOTES, 'UTF-8') ?>
+                                <span class="status-pill <?= $st === 'STATION_READY' ? 'status-ok' : ($st === 'LOCKED' ? 'status-defect' : 'status-pending') ?>">
+                                    <?= htmlspecialchars(\App\Services\DefectTranslator::statusVi($st), ENT_QUOTES, 'UTF-8') ?>
                                 </span>
                             </td>
                             <td class="small font-mono text-muted">
@@ -135,28 +135,40 @@ $canQa = in_array($userRole, ['qa_manager', 'admin'], true);
                 <?php if (empty($ocapAlerts)): ?>
                     <p class="text-muted mb-0">Không có cảnh báo bất thường hoặc gian lận nào. Dây chuyền ổn định.</p>
                 <?php else: ?>
+                    <?php
+                        $ruleViMap = [
+                            'CONSECUTIVE_DEFECTS'   => '3 lỗi liên tiếp',
+                            'SPATIAL_REPEAT_DEFECT' => 'Lặp lỗi cùng vị trí',
+                            'DUPLICATE_SHA256_SPOOF'=> 'Chống tải ảnh trùng',
+                            'RUBBER_STAMP_OVERRIDE' => 'Bấm đạt hàng loạt bất thường',
+                        ];
+                    ?>
                     <?php foreach ($ocapAlerts as $al): ?>
-                        <div class="p-2 border rounded-2 mb-2" style="background: <?= $al['status'] === 'ACTIVE' ? 'rgba(220,38,38,0.06)' : 'transparent' ?>;">
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                        <div class="p-3 border rounded-3 mb-2" style="background: <?= $al['status'] === 'ACTIVE' ? 'rgba(220,38,38,0.06)' : 'transparent' ?>;">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2">
                                 <div>
                                     <span class="font-mono fw-bold"><?= htmlspecialchars((string)$al['alert_code'], ENT_QUOTES, 'UTF-8') ?></span>
-                                    <span class="status-pill <?= $al['severity'] === 'ANDON_STOP' ? 'status-defect' : 'status-pending' ?> font-mono ms-1"><?= htmlspecialchars((string)$al['severity'], ENT_QUOTES, 'UTF-8') ?></span>
-                                    <span class="badge bg-secondary-subtle text-body border font-mono ms-1"><?= htmlspecialchars((string)$al['rule_type'], ENT_QUOTES, 'UTF-8') ?></span>
+                                    <span class="status-pill <?= $al['severity'] === 'ANDON_STOP' ? 'status-defect' : 'status-pending' ?> ms-1"><?= htmlspecialchars(\App\Services\DefectTranslator::statusVi((string)$al['severity']), ENT_QUOTES, 'UTF-8') ?></span>
+                                    <span class="badge bg-secondary-subtle text-body border ms-1"><?= htmlspecialchars($ruleViMap[$al['rule_type']] ?? (string)$al['rule_type'], ENT_QUOTES, 'UTF-8') ?></span>
                                 </div>
-                                <span class="font-mono text-muted"><?= htmlspecialchars((string)$al['status'], ENT_QUOTES, 'UTF-8') ?></span>
+                                <span class="badge <?= $al['status'] === 'RESOLVED' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' ?>"><?= htmlspecialchars(\App\Services\DefectTranslator::statusVi((string)$al['status']), ENT_QUOTES, 'UTF-8') ?></span>
                             </div>
-                            <div class="mb-1"><?= htmlspecialchars((string)$al['details'], ENT_QUOTES, 'UTF-8') ?></div>
+                            <div class="mb-2"><?= htmlspecialchars((string)$al['details'], ENT_QUOTES, 'UTF-8') ?></div>
                             <?php if ($canLead && $al['status'] !== 'RESOLVED'): ?>
-                                <form method="POST" action="index.php?page=shifts" class="d-flex gap-1 mt-1">
+                                <form method="POST" action="index.php?page=shifts" class="d-flex gap-2 mt-2">
                                     <?= \App\Services\SecurityHelper::csrfField() ?>
                                     <input type="hidden" name="resolve_ocap" value="1">
                                     <input type="hidden" name="alert_id" value="<?= (int)$al['id'] ?>">
                                     <input type="hidden" name="alert_status" value="RESOLVED">
-                                    <input type="text" name="resolution_note" class="form-control form-control-sm" placeholder="Nguyên nhân & khắc phục để mở lại chuyền..." required>
-                                    <button class="btn btn-outline-success btn-sm">Xác nhận</button>
+                                    <input type="text" name="resolution_note" class="form-control form-control-sm" placeholder="Nhập nguyên nhân &amp; biện pháp khắc phục để mở lại chuyền..." required>
+                                    <button class="btn btn-success btn-sm text-nowrap fw-semibold">Xác nhận mở chuyền</button>
                                 </form>
+                            <?php elseif (!$canLead && $al['status'] !== 'RESOLVED'): ?>
+                                <div class="text-warning-emphasis bg-warning-subtle border rounded-2 px-2 py-1 mt-1" style="font-size: 0.8rem;">
+                                    <i class="bi bi-lock-fill me-1"></i>Đang đăng nhập bằng quyền <strong>Nhân viên QC</strong> — Hãy chuyển sang tài khoản <strong>Trưởng nhóm QC (<code>qc_lead</code>)</strong> hoặc <strong>Quản trị (<code>admin</code>)</strong> để xác nhận khắc phục &amp; gỡ lệnh dừng chuyền.
+                                </div>
                             <?php elseif (!empty($al['resolution_note'])): ?>
-                                <div class="text-success font-mono">Đã xử lý: <?= htmlspecialchars((string)$al['resolution_note'], ENT_QUOTES, 'UTF-8') ?></div>
+                                <div class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Đã xử lý: <?= htmlspecialchars((string)$al['resolution_note'], ENT_QUOTES, 'UTF-8') ?></div>
                             <?php endif; ?>
                         </div>
                     <?php endforeach; ?>

@@ -170,17 +170,17 @@ if ($isAdmin) {
         })();
     </script>
 
-    <!-- Typography: Fira Sans & Fira Code -->
+    <!-- Typography: Be Vietnam Pro (tối ưu dấu tiếng Việt) & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
     <!-- Bootstrap 5.3 + Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- Design System Styles -->
-    <link href="assets/css/qc-design-system.css?v=3.2" rel="stylesheet">
+    <link href="assets/css/qc-design-system.css?v=3.7" rel="stylesheet">
 
     <!-- Chart.js & Alpine.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -399,28 +399,57 @@ if ($isAdmin) {
             <?= $content ?? '' ?>
         </main>
 
-        <!-- Compact 3-Column Industrial QC Footer -->
+        <!-- Enterprise 4-Column QMS Footer -->
+        <?php $footerCompany = \App\Services\CompanySettingsService::get(); ?>
         <footer class="footer-qc no-print">
             <div class="footer-qc-inner">
-                <div class="row g-3 align-items-center">
-                    <div class="col-md-5">
-                        <div class="fw-semibold text-body d-flex align-items-center gap-2">
-                            <i class="bi bi-shield-check text-primary"></i>
-                            <span>Hệ thống Kiểm định Khuyết tật Bề mặt QC</span>
+                <div class="row g-4">
+                    <div class="col-lg-4 col-md-6">
+                        <div class="fw-bold text-body d-flex align-items-center gap-2 mb-2" style="font-size: 0.95rem;">
+                            <i class="bi bi-shield-check text-primary fs-5"></i>
+                            <span><?= htmlspecialchars((string)$footerCompany['company_name'], ENT_QUOTES, 'UTF-8') ?></span>
                         </div>
-                        <div class="mt-1">Hệ thống kiểm định ngoại quan bề mặt sản phẩm bằng thị giác máy tính (PHP 8 + YOLOv8 FastAPI).</div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="d-flex flex-wrap gap-3">
-                            <a href="index.php?page=dashboard">Tổng quan</a>
-                            <a href="index.php?page=inspection">Lịch sử</a>
-                            <a href="index.php?page=batches">Lô sản xuất</a>
-                            <a href="index.php?page=models">Mô hình AI</a>
+                        <div class="small mb-2"><?= htmlspecialchars((string)$footerCompany['plant_name'], ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="small text-muted d-flex flex-column gap-1" style="font-size: 0.78rem;">
+                            <span><i class="bi bi-geo-alt me-1"></i><?= htmlspecialchars((string)$footerCompany['address'], ENT_QUOTES, 'UTF-8') ?></span>
+                            <span><i class="bi bi-telephone me-1"></i>Hotline QA: <strong><?= htmlspecialchars((string)$footerCompany['hotline'], ENT_QUOTES, 'UTF-8') ?></strong> · MST: <span class="font-mono"><?= htmlspecialchars((string)$footerCompany['tax_code'], ENT_QUOTES, 'UTF-8') ?></span></span>
                         </div>
                     </div>
-                    <div class="col-md-3 text-md-end font-mono">
-                        <span>FIT4111 · Topic 23 · Nhóm 2</span>
+
+                    <div class="col-lg-2 col-6">
+                        <div class="footer-qc-title">Vận hành QC</div>
+                        <ul class="footer-qc-links">
+                            <li><a href="index.php?page=dashboard">Tổng quan Điều hành</a></li>
+                            <li><a href="index.php?page=inspection_create">Quét ảnh đơn lẻ</a></li>
+                            <li><a href="index.php?page=inspection_batch">Quét đa ảnh / .ZIP</a></li>
+                            <li><a href="index.php?page=inspection_camera">Camera trực tiếp</a></li>
+                        </ul>
                     </div>
+
+                    <div class="col-lg-3 col-6">
+                        <div class="footer-qc-title">Quản trị Sản xuất (QMS)</div>
+                        <ul class="footer-qc-links">
+                            <li><a href="index.php?page=executive">Báo cáo Sáng Giám đốc</a></li>
+                            <li><a href="index.php?page=batches">Lô sản xuất &amp; Cấp CoA</a></li>
+                            <li><a href="index.php?page=shifts">Ca SX, Khóa sổ &amp; Andon</a></li>
+                            <li><a href="index.php?page=ncr">Hồ sơ Lỗi NCR &amp; 8D</a></li>
+                            <li><a href="index.php?page=complaints">Khiếu nại khách (RMA)</a></li>
+                        </ul>
+                    </div>
+
+                    <div class="col-lg-3 col-md-6">
+                        <div class="footer-qc-title">Nền tảng &amp; Bảo mật</div>
+                        <div class="small d-flex flex-column gap-2">
+                            <div><span class="status-pill status-ok"><i class="bi bi-check-circle-fill"></i> Bảo vệ bằng chứng SHA-256</span></div>
+                            <div><span class="status-pill status-neutral"><i class="bi bi-cpu"></i> YOLOv8 FastAPI + PHP 8 QMS</span></div>
+                            <div class="text-muted" style="font-size: 0.76rem;">Hỗ trợ chữ ký điện tử 3 cấp, tích hợp ERP/WMS Outbox HMAC và tem mã QR chứng nhận khách hàng.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="footer-qc-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>© <?= date('Y') ?> <strong>Hệ thống Kiểm soát Chất lượng Sản xuất (AI QMS/MES)</strong> · Bảo lưu mọi quyền.</div>
+                    <div class="font-mono text-muted">FIT4111 · Đề tài 23 · Nhóm 2 · Phiên bản v3.4</div>
                 </div>
             </div>
         </footer>

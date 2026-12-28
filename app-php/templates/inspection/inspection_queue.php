@@ -118,14 +118,14 @@ $totalPages = (int)($totalPages ?? 1);
             <div class="kpi-card">
                 <div class="kpi-top">
                     <div>
-                        <div class="kpi-label">Đạt chuẩn (OK)</div>
+                        <div class="kpi-label">Đạt chuẩn</div>
                         <div class="kpi-value" style="color: var(--qc-ok);"><?= number_format((int)($stats['ok_count'] ?? 0)) ?></div>
                     </div>
                     <div class="kpi-icon kpi-icon-ok"><i class="bi bi-check-circle-fill"></i></div>
                 </div>
                 <div class="kpi-meta">
                     <span>Trạng thái</span>
-                    <span class="status-pill status-ok">Pass</span>
+                    <span class="status-pill status-ok">Đạt</span>
                 </div>
             </div>
         </div>
@@ -140,7 +140,7 @@ $totalPages = (int)($totalPages ?? 1);
                 </div>
                 <div class="kpi-meta">
                     <span>Cần kiểm tra</span>
-                    <span class="status-pill status-defect">Defect</span>
+                    <span class="status-pill status-defect">Có lỗi</span>
                 </div>
             </div>
         </div>
@@ -155,7 +155,7 @@ $totalPages = (int)($totalPages ?? 1);
                 </div>
                 <div class="kpi-meta">
                     <span>Chờ AI xử lý</span>
-                    <span class="status-pill status-pending">Pending</span>
+                    <span class="status-pill status-pending">Chờ kiểm</span>
                 </div>
             </div>
         </div>

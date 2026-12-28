@@ -172,7 +172,7 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
                         <i class="bi bi-bar-chart-fill text-primary"></i>
                         <span>Chất lượng theo Lô sản xuất</span>
                     </h2>
-                    <span class="status-pill status-neutral font-mono">Đạt / Lỗi / Pending</span>
+                    <span class="status-pill status-neutral font-mono">Đạt / Lỗi / Chờ kiểm</span>
                 </div>
                 <div class="qc-card-body">
                     <canvas id="batchQualityChart" style="max-height: 270px;"></canvas>
@@ -455,6 +455,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const batchData = <?= json_encode($batchSummary, JSON_UNESCAPED_UNICODE) ?>;
     const defectData = <?= json_encode($defectStats, JSON_UNESCAPED_UNICODE) ?>;
     const trendData = <?= json_encode($dailyTrend, JSON_UNESCAPED_UNICODE) ?>;
+    const defectMapVi = <?= json_encode(\App\Services\DefectTranslator::getSimpleMap(), JSON_UNESCAPED_UNICODE) ?>;
+    const toDefectVi = (code, fallback) => {
+        if (fallback && fallback !== code) return fallback;
+        const k = String(code || '').toLowerCase();
+        return defectMapVi[k] || defectMapVi[k.replace(/-/g, '_')] || fallback || code || 'Khuyết tật';
+    };
 
     const getPalette = () => {
         const isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
@@ -464,7 +470,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     };
 
-    Chart.defaults.font.family = '"Fira Sans", system-ui, sans-serif';
+    Chart.defaults.font.family = '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif';
     Chart.defaults.color = getPalette().text;
 
     let batchChart = null;
@@ -482,9 +488,9 @@ document.addEventListener('DOMContentLoaded', () => {
             data: {
                 labels: batchData.map(b => b.batch_no),
                 datasets: [
-                    { label: 'Đạt (OK)', data: batchData.map(b => Number(b.ok_count)), backgroundColor: '#059669', borderRadius: 5 },
-                    { label: 'Lỗi (DEFECT)', data: batchData.map(b => Number(b.defect_count)), backgroundColor: '#dc2626', borderRadius: 5 },
-                    { label: 'Chưa chấm', data: batchData.map(b => Number(b.pending_count)), backgroundColor: '#d97706', borderRadius: 5 }
+                    { label: 'Đạt chuẩn', data: batchData.map(b => Number(b.ok_count)), backgroundColor: '#059669', borderRadius: 5 },
+                    { label: 'Có lỗi', data: batchData.map(b => Number(b.defect_count)), backgroundColor: '#dc2626', borderRadius: 5 },
+                    { label: 'Chờ kiểm', data: batchData.map(b => Number(b.pending_count)), backgroundColor: '#d97706', borderRadius: 5 }
                 ]
             },
             options: {
@@ -503,7 +509,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!ctx) return;
         if (defectChart) defectChart.destroy();
         const pal = getPalette();
-        const labels = defectData.length ? defectData.map(d => d.display_name_vi || d.defect_code) : ['Chưa có dữ liệu'];
+        const labels = defectData.length ? defectData.map(d => toDefectVi(d.defect_code, d.display_name_vi)) : ['Chưa có dữ liệu'];
         const counts = defectData.length ? defectData.map(d => Number(d.occurrence_count)) : [0];
         const colors = ['#dc2626', '#ea580c', '#d97706', '#0284c7', '#4f46e5', '#059669'];
 
