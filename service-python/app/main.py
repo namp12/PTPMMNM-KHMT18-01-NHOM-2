@@ -9,7 +9,7 @@ from collections import OrderedDict, deque
 import zipfile
 import logging
 from typing import Optional
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, Query, status
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Depends, Query, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -1108,3 +1108,97 @@ async def get_retrain_status():
     """Trả về trạng thái tiến trình tự học (Auto-Retrain) hiện tại."""
     with _retrain_lock:
         return {"success": True, "state": dict(RETRAIN_STATE)}
+
+
+@app.websocket("/ws/live-inspect")
+async def ws_live_inspect(websocket: WebSocket):
+    """
+    WebSocket suy luận trực tiếp độ trễ thấp (Browser -> FastAPI, bỏ qua vòng trung gian PHP).
+    Hỗ trợ cắt vùng băng chuyền (ROI), CLAHE nhanh và phản hồi chất lượng ảnh (độ nét / ánh sáng).
+    """
+    expected_key = config.AI_API_KEY
+    if expected_key:
+        supplied = websocket.query_params.get("api_key") or websocket.headers.get("x-api-key") or ""
+        if not hmac.compare_digest(supplied, expected_key):
+            await websocket.close(code=1008)
+            return
+
+    await websocket.accept()
+    try:
+        while True:
+            payload = await websocket.receive_json()
+            t0 = time.perf_counter()
+            img_b64 = str(payload.get("image_base64") or "")
+            if not img_b64:
+                await websocket.send_json({"success": False, "error": "Thiếu khung hình image_base64."})
+                continue
+
+            try:
+                conf = float(payload.get("confidence_threshold", config.CONFIDENCE_THRESHOLD))
+            except (TypeError, ValueError):
+                conf = config.CONFIDENCE_THRESHOLD
+            conf = max(0.05, min(0.99, conf))
+            enhance = bool(payload.get("enhance_contrast", False))
+            roi = payload.get("roi")
+
+            try:
+                image = decode_base64_image(img_b64)
+            except Exception as exc:
+                await websocket.send_json({"success": False, "error": f"Không giải mã được khung hình: {exc}"})
+                continue
+
+            h, w = image.shape[:2]
+            ox, oy = 0, 0
+            work_img = image
+            if isinstance(roi, dict):
+                rx1 = max(0, min(w - 2, int(roi.get("x1", 0))))
+                ry1 = max(0, min(h - 2, int(roi.get("y1", 0))))
+                rx2 = max(rx1 + 2, min(w, int(roi.get("x2", w))))
+                ry2 = max(ry1 + 2, min(h, int(roi.get("y2", h))))
+                if (rx2 - rx1) >= 32 and (ry2 - ry1) >= 32:
+                    work_img = image[ry1:ry2, rx1:rx2]
+                    ox, oy = rx1, ry1
+
+            quality = assess_image_quality(work_img)
+            if enhance:
+                work_img = enhance_contrast_clahe(work_img)
+
+            defects_raw, _ = detector.detect(work_img, conf_threshold=conf, use_tta=False)
+            defects_out = []
+            max_conf = None
+            for d in defects_raw:
+                c = round(float(d.confidence), 4)
+                if max_conf is None or c > max_conf:
+                    max_conf = c
+                defects_out.append({
+                    "defect_type": d.defect_type,
+                    "confidence": c,
+                    "box": {
+                        "x1": int(d.box.x1) + ox,
+                        "y1": int(d.box.y1) + oy,
+                        "x2": int(d.box.x2) + ox,
+                        "y2": int(d.box.y2) + ox,
+                    },
+                })
+
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            await websocket.send_json({
+                "success": True,
+                "transport": "websocket",
+                "status": "DEFECT" if defects_out else "OK",
+                "defect_count": len(defects_out),
+                "max_confidence": max_conf,
+                "defects": defects_out,
+                "processing_time_ms": elapsed_ms,
+                "sharpness_score": quality.get("sharpness_score"),
+                "lighting_status": quality.get("lighting_status"),
+                "is_blurry": bool(quality.get("is_blurry")),
+            })
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        logger.warning("WebSocket /ws/live-inspect closed with error: %s", exc)
+        try:
+            await websocket.close(code=1011)
+        except Exception:
+            pass
