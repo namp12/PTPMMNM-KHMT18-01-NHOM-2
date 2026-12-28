@@ -255,14 +255,18 @@ class ShiftModel
     /**
      * Kiểm tra cổng sẵn sàng của Trạm đầu ca (Golden Sample Gate) & Khóa sổ ca (Shift Lock Gate) trước khi cho phép quét sản phẩm.
      */
-    public function checkStationGate(?string $batchNo = null): array
+    public function checkStationGate(?string $batchNo = null, ?int $shiftSessionId = null): array
     {
         try {
             $today = date('Y-m-d');
             $cleanBatch = ($batchNo !== null && trim($batchNo) !== '') ? trim($batchNo) : null;
             $shift = null;
 
-            if ($cleanBatch !== null) {
+            if ($shiftSessionId !== null && $shiftSessionId > 0) {
+                $shift = $this->getById($shiftSessionId);
+            }
+
+            if ($shift === null && $cleanBatch !== null) {
                 $bStmt = $this->db->prepare('SELECT production_line, shift_code FROM production_batches WHERE batch_no = :bno LIMIT 1');
                 $bStmt->execute([':bno' => $cleanBatch]);
                 $bRow = $bStmt->fetch();
@@ -296,7 +300,7 @@ class ShiftModel
                 return [
                     'allowed' => false,
                     'shift'   => $shift,
-                    'reason'  => "Chặn kiểm chuẩn đầu ca (Golden Sample Gate): Phiên ca {$shift['shift_code']} trên dây chuyền {$shift['production_line']} đang ở trạng thái PENDING_GOLDEN. Bắt buộc chạy đạt 1 mẫu chuẩn OK + 1 mẫu chuẩn NG để mở trạm sang STATION_READY tại mục 'Vận hành Ca & Andon' trước khi kiểm định!",
+                    'reason'  => "Chặn kiểm chuẩn đầu ca: Phiên ca {$shift['shift_code']} trên dây chuyền {$shift['production_line']} đang ở trạng thái Chờ mẫu chuẩn. Bắt buộc kiểm chuẩn đạt 1 mẫu Đạt + 1 mẫu Lỗi để mở Trạm sẵn sàng tại mục 'Ca SX, Khóa sổ & Andon' trước khi kiểm định!",
                 ];
             }
             if ($st === 'LOCKED') {

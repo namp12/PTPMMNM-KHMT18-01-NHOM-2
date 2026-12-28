@@ -442,7 +442,8 @@ class InspectionController
                     $error = 'Vui lòng kiểm tra lại các trường thông tin được đánh dấu bên dưới.';
                 } else {
                     $file = $_FILES['surface_image'];
-                    $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null);
+                    $selectedShiftId = (int)($_POST['shift_session_id'] ?? 0);
+                    $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null, $selectedShiftId > 0 ? $selectedShiftId : null);
                     $andonStop = OcapService::findActiveAndonStop($batchNo ?: null);
                     $incomingSha = @hash_file('sha256', (string)$file['tmp_name']) ?: '';
                     $dupBlock = OcapService::checkDuplicateSha256BeforeScan($incomingSha, $batchNo ?: null, (int)$user['id'], $reworkOfId > 0);
@@ -591,7 +592,8 @@ class InspectionController
             exit;
         }
 
-        $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null);
+        $selectedShiftId = (int)($_POST['shift_session_id'] ?? 0);
+        $stationGate = (new ShiftModel())->checkStationGate($batchNo ?: null, $selectedShiftId > 0 ? $selectedShiftId : null);
         if (!$stationGate['allowed']) {
             http_response_code(409);
             echo json_encode(['success' => false, 'filename' => $fileInput['name'] ?? 'unknown', 'product_code' => $productCode, 'error' => $stationGate['reason']], JSON_UNESCAPED_UNICODE);
@@ -617,6 +619,8 @@ class InspectionController
             (new BatchModel())->ensureBatchExists($batchNo, [
                 'batch_name'        => $batchName,
                 'material_type'     => $materialType,
+                'shift_code'        => $stationGate['shift']['shift_code'] ?? null,
+                'production_line'   => $stationGate['shift']['production_line'] ?? null,
                 'target_quantity'   => max(20, (int)($_POST['expected_total'] ?? 100)),
                 'inspector_lead_id' => (int)$user['id'],
             ]);
@@ -708,6 +712,7 @@ class InspectionController
         $batchModel = new BatchModel();
         $activeBatches = $batchModel->getActiveBatchCodes();
         $allBatches = $batchModel->getAllWithStats();
+        $shiftsList = (new ShiftModel())->getAll(15);
         $registryModel = new ModelRegistryModel();
         $defaultThreshold = (string)$registryModel->getActiveDefaultThreshold();
         $prefillBatchNo = strtoupper(trim((string)($_GET['batch_no'] ?? '')));

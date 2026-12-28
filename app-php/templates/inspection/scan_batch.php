@@ -3,6 +3,14 @@ $pageTitle = 'Trạm Kiểm Định Đa Ảnh & Gói Nén Lô';
 ob_start();
 $activeBatches = $activeBatches ?? [];
 $allBatches = $allBatches ?? [];
+$shiftsList = $shiftsList ?? [];
+$defaultShiftId = '';
+foreach ($shiftsList as $shItem) {
+    if (($shItem['station_status'] ?? '') === 'STATION_READY') {
+        $defaultShiftId = (string)$shItem['id'];
+        break;
+    }
+}
 $batchResults = $batchResults ?? [];
 $prefillBatchNo = $prefillBatchNo ?? '';
 $csrfTokenValue = \App\Services\SecurityHelper::getCsrfToken();
@@ -101,7 +109,7 @@ $suggestedNewBatch = 'BATCH-' . date('Ymd-Hi');
         <div class="qc-card-body">
             <div class="row g-3">
                 <div class="col-md-3">
-                    <label class="form-label">Mã Lô sản xuất (`batch_no`)</label>
+                    <label class="form-label">Mã Lô sản xuất</label>
                     <input type="text" class="form-control font-mono" x-model="batchNo" list="allBatchSuggestions" placeholder="VD: <?= htmlspecialchars($suggestedNewBatch, ENT_QUOTES, 'UTF-8') ?>">
                     <datalist id="allBatchSuggestions">
                         <?php foreach ($allBatches as $ab): ?>
@@ -112,7 +120,23 @@ $suggestedNewBatch = 'BATCH-' . date('Ymd-Hi');
                     </datalist>
                     <div class="form-text small">Nhập mã mới hệ thống sẽ <strong>tự tạo Lô</strong>.</div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
+                    <label class="form-label d-flex justify-content-between">
+                        <span>Ca làm việc &amp; Dây chuyền</span>
+                        <a href="index.php?page=shifts" class="small text-decoration-none">Mở/Kiểm chuẩn Ca &rarr;</a>
+                    </label>
+                    <select class="form-select" x-model="shiftSessionId">
+                        <option value="">-- Tự động theo phiên ca mới nhất --</option>
+                        <?php foreach ($shiftsList as $sh): ?>
+                            <?php $shSt = (string)($sh['station_status'] ?? ''); ?>
+                            <option value="<?= (int)$sh['id'] ?>">
+                                <?= htmlspecialchars((string)$sh['shift_date'] . ' · ' . $sh['shift_code'] . ' · ' . $sh['production_line'] . ' [' . \App\Services\DefectTranslator::statusVi($shSt) . ']', ENT_QUOTES, 'UTF-8') ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <div class="form-text small">Chọn ca có trạng thái <strong>Trạm sẵn sàng</strong> để quét.</div>
+                </div>
+                <div class="col-md-3">
                     <label class="form-label">Tên hiển thị của Lô (dễ nhận biết)</label>
                     <input type="text" class="form-control" x-model="batchName" placeholder="VD: Lô Thép Cuộn Khách Nhật Ca Sáng">
                     <div class="form-text small">Có thể đổi tên bất kỳ lúc nào ở Quản lý Lô.</div>
@@ -317,6 +341,7 @@ $suggestedNewBatch = 'BATCH-' . date('Ymd-Hi');
                     <?= \App\Services\SecurityHelper::csrfField() ?>
                     <input type="hidden" name="code_prefix" :value="codePrefix">
                     <input type="hidden" name="batch_no" :value="batchNo">
+                    <input type="hidden" name="shift_session_id" :value="shiftSessionId">
                     <input type="hidden" name="batch_name" :value="batchName">
                     <input type="hidden" name="material_type" :value="materialType">
                     <input type="hidden" name="confidence_threshold" :value="threshold">
@@ -344,6 +369,7 @@ function multiImageStation() {
         mode: 'queue',
         dragging: false,
         batchNo: <?= json_encode($prefillBatchNo ?: $suggestedNewBatch, JSON_UNESCAPED_UNICODE) ?>,
+        shiftSessionId: <?= json_encode($defaultShiftId) ?>,
         batchName: '',
         materialType: 'Thép tấm cán nguội SS400',
         codePrefix: 'STEEL-LOT',
@@ -452,6 +478,7 @@ function multiImageStation() {
                 fd.append('code_prefix', this.codePrefix);
                 fd.append('seq_index', String(seqIndex));
                 fd.append('batch_no', this.batchNo);
+                if (this.shiftSessionId) fd.append('shift_session_id', this.shiftSessionId);
                 fd.append('batch_name', this.batchName);
                 fd.append('material_type', this.materialType);
                 fd.append('expected_total', String(this.queue.length));
