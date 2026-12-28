@@ -33,6 +33,10 @@ require_once __DIR__ . '/../src/Controllers/NcrController.php';
 require_once __DIR__ . '/../src/Controllers/ShiftController.php';
 require_once __DIR__ . '/../src/Controllers/SupplierController.php';
 require_once __DIR__ . '/../src/Controllers/OutboxController.php';
+require_once __DIR__ . '/../src/Services/CompanySettingsService.php';
+require_once __DIR__ . '/../src/Services/AlertNotifierService.php';
+require_once __DIR__ . '/../src/Models/DirectorSuiteModel.php';
+require_once __DIR__ . '/../src/Controllers/DirectorController.php';
 
 use App\Config\Database;
 use App\Models\BatchModel;
@@ -303,6 +307,21 @@ try {
             'ImpactSimulatorService replays historical inspections and computes Escape Rate & False Positive deltas.'
         );
     }
+
+    // 5.7 Kiểm tra Bộ tính năng Giám đốc Công xưởng (Thương hiệu, Cảnh báo Zalo/TG, Đơn PO, Bảo trì & Đối chất RMA)
+    $compCfg = \App\Services\CompanySettingsService::get();
+    $assert(!empty($compCfg['company_name']) && (int)($compCfg['default_unit_price_vnd'] ?? 0) > 0, 'CompanySettingsService loads company branding & financial unit costs.');
+
+    $alertRes = \App\Services\AlertNotifierService::notify('UNIT_TEST', 'Test Alert', 'Automated check', 'INFO', 'ZALO');
+    $assert(!empty($alertRes) && in_array($alertRes[0]['status'] ?? '', ['SENT', 'SIMULATED', 'FAILED'], true), 'AlertNotifierService dispatches and logs Zalo/Telegram alert.');
+    $pdo->exec("DELETE FROM alert_dispatches WHERE event_type = 'UNIT_TEST'");
+
+    $dirModel = new \App\Models\DirectorSuiteModel();
+    $execSum = $dirModel->getExecutiveSummary();
+    $assert(isset($execSum['estimated_loss_7d_vnd'], $execSum['orders'], $execSum['shift_kpi']), 'DirectorSuiteModel computes Executive Morning Brief KPIs, PO progress & Shift KPI.');
+
+    $evLookup = $dirModel->lookupDepartureEvidence('BATCH-2026-A1');
+    $assert(is_array($evLookup) && array_key_exists('batch', $evLookup) && array_key_exists('samples', $evLookup), 'DirectorSuiteModel retrieves departure photo evidence for customer complaints (RMA).');
 
     // Dọn dẹp dữ liệu test
     $pdo->prepare('DELETE FROM nonconformances WHERE id = :nid OR inspection_id = :iid')->execute([':nid' => $ncrId, ':iid' => $newId]);

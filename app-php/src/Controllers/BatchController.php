@@ -373,6 +373,13 @@ class BatchController
 
     private function sendHoldWebhook(string $batchNo, float $ratePct, float $maxPct): void
     {
+        \App\Services\AlertNotifierService::notify(
+            'BATCH_HOLD',
+            "TẠM GIỮ LÔ (HOLD): {$batchNo}",
+            "Lô {$batchNo} vừa vượt ngưỡng tỷ lệ lỗi ({$ratePct}% > {$maxPct}%) và đã bị khóa xuất xưởng (HOLD). Cần Ban Giám đốc / QA xử lý ngay.",
+            'CRITICAL'
+        );
+
         $webhookUrl = trim((string)(getenv('HOLD_WEBHOOK_URL') ?: ''));
         if ($webhookUrl === '') {
             return;

@@ -59,6 +59,59 @@ $oldInput = $oldInput ?? [
     </div>
 <?php endif; ?>
 
+<!-- HỖ TRỢ SÚNG BẮN MÃ VẠCH USB (BARCODE / QR SCANNER) -->
+<div class="qc-card mb-3" style="border-left: 4px solid var(--qc-success);">
+    <div class="qc-card-body py-2 px-3 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2 small">
+            <i class="bi bi-upc-scan text-success fs-5"></i>
+            <div>
+                <div class="fw-bold">Chế độ Súng Bắn Mã Vạch USB (Barcode / QR)</div>
+                <div class="text-muted" style="font-size:0.76rem;">Bắn tem cuộn dạng <code>MÃ-LÔ|MÃ-SP</code> (VD: <code>BATCH-2026-A1|SP-009</code>) hoặc chỉ <code>MÃ-SP</code> rồi nhấn Enter để tự điền nhanh</div>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2" style="min-width: 280px;">
+            <input type="text"
+                   id="usbBarcodeInput"
+                   class="form-control form-control-sm font-mono"
+                   placeholder="Đặt con trỏ vào đây & bắn mã..."
+                   autocomplete="off"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault(); qcApplyUsbBarcode(this);}">
+            <span id="usbBarcodeStatus" class="badge bg-success d-none">Đã nhận mã!</span>
+        </div>
+    </div>
+</div>
+<script>
+function qcApplyUsbBarcode(el) {
+    const raw = (el.value || '').trim();
+    if (!raw) return;
+    let batchNo = '', prodCode = raw;
+    if (raw.includes('|')) {
+        const parts = raw.split('|');
+        batchNo = (parts[0] || '').trim();
+        prodCode = (parts[1] || '').trim();
+    } else if (raw.includes(';')) {
+        const parts = raw.split(';');
+        batchNo = (parts[0] || '').trim();
+        prodCode = (parts[1] || '').trim();
+    }
+    const pInput = document.querySelector('input[name="product_code"]');
+    const bInput = document.querySelector('input[name="batch_no"]');
+    if (pInput && prodCode) pInput.value = prodCode;
+    if (bInput && batchNo) bInput.value = batchNo;
+    el.value = '';
+    const st = document.getElementById('usbBarcodeStatus');
+    if (st) { st.classList.remove('d-none'); setTimeout(() => st.classList.add('d-none'), 2000); }
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            const ctx = new AudioCtx(); const osc = ctx.createOscillator(); const g = ctx.createGain();
+            osc.frequency.setValueAtTime(1200, ctx.currentTime); g.gain.setValueAtTime(0.1, ctx.currentTime);
+            osc.connect(g); g.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.08);
+        }
+    } catch (e) {}
+}
+</script>
+
 <div class="row g-4"
      x-data="{
         threshold: '<?= htmlspecialchars((string)$oldInput['confidence_threshold'], ENT_QUOTES, 'UTF-8') ?>',

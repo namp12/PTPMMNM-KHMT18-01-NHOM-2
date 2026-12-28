@@ -20,6 +20,17 @@ $defects = $defects ?? [];
     <div class="qc-card">
         <div class="qc-card-body p-4 p-md-5">
             <!-- Header -->
+            <?php $companyBrand = \App\Services\CompanySettingsService::get(); ?>
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-2 mb-3 border-bottom small">
+                <div>
+                    <div class="fw-bold text-uppercase text-primary"><?= htmlspecialchars((string)$companyBrand['company_name'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="text-muted"><?= htmlspecialchars((string)$companyBrand['plant_name'], ENT_QUOTES, 'UTF-8') ?> · MST: <?= htmlspecialchars((string)$companyBrand['tax_code'], ENT_QUOTES, 'UTF-8') ?></div>
+                </div>
+                <div class="text-md-end text-muted">
+                    <div><?= htmlspecialchars((string)$companyBrand['address'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div>Hotline QA: <?= htmlspecialchars((string)$companyBrand['hotline'], ENT_QUOTES, 'UTF-8') ?></div>
+                </div>
+            </div>
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 border-bottom pb-3 mb-4">
                 <div>
                     <div class="page-eyebrow mb-1">Phát hiện Khuyết tật Bề mặt QC</div>

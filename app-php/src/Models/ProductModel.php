@@ -59,8 +59,11 @@ class ProductModel
         }
 
         if ($keyword) {
-            $sql .= " AND (i.product_code LIKE :kw OR i.batch_no LIKE :kw OR i.operator_note LIKE :kw)";
-            $params[':kw'] = "%{$keyword}%";
+            $sql .= " AND (i.product_code LIKE :kw1 OR i.batch_no LIKE :kw2 OR i.operator_note LIKE :kw3)";
+            $like = "%{$keyword}%";
+            $params[':kw1'] = $like;
+            $params[':kw2'] = $like;
+            $params[':kw3'] = $like;
         }
 
         $sql .= " ORDER BY i.created_at DESC LIMIT :limit OFFSET :offset";
@@ -92,8 +95,11 @@ class ProductModel
         }
 
         if ($keyword) {
-            $sql .= " AND (product_code LIKE :kw OR batch_no LIKE :kw OR operator_note LIKE :kw)";
-            $params[':kw'] = "%{$keyword}%";
+            $sql .= " AND (product_code LIKE :kw1 OR batch_no LIKE :kw2 OR operator_note LIKE :kw3)";
+            $like = "%{$keyword}%";
+            $params[':kw1'] = $like;
+            $params[':kw2'] = $like;
+            $params[':kw3'] = $like;
         }
 
         $stmt = $this->db->prepare($sql);

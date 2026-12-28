@@ -16,10 +16,10 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
         <div>
             <div class="page-eyebrow">
                 <i class="bi bi-activity"></i>
-                <span>Trung tâm điều hành chất lượng</span>
+                <span>Trung tâm điều hành chất lượng nhà máy</span>
             </div>
-            <h1 class="page-title">Quality Control Center</h1>
-            <p class="page-subtitle">Giám sát chất lượng theo thời gian thực từ dữ liệu sản xuất và AI Vision Engine</p>
+            <h1 class="page-title">Tổng Quan Điều Hành Chất Lượng</h1>
+            <p class="page-subtitle">Theo dõi sản lượng kiểm định, tỷ lệ đạt chuẩn, lô tạm giữ và cảnh báo dây chuyền theo thời gian thực</p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
             <span class="status-pill status-ok px-3"><span class="qc-live-dot me-1" style="background:var(--qc-ok);"></span> Hệ thống đang hoạt động</span>
@@ -53,7 +53,7 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
                 </div>
                 <div class="kpi-meta">
                     <span>Toàn bộ dây chuyền</span>
-                    <span class="status-pill status-accent">Live DB</span>
+                    <span class="status-pill status-accent">Trực tuyến</span>
                 </div>
             </div>
         </div>
@@ -76,7 +76,7 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
                     </div>
                     <div class="kpi-meta mt-2 pt-2">
                         <span class="font-mono"><?= (int)($stats['ok_count'] ?? 0) ?> Đạt · <?= (int)($stats['defect_count'] ?? 0) ?> Lỗi</span>
-                        <span class="status-pill status-ok">Pass Rate</span>
+                        <span class="status-pill status-ok">Tỷ lệ đạt</span>
                     </div>
                 </div>
             </div>
@@ -123,6 +123,46 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
         </div>
     </div>
 
+    <!-- Executive Quick-Action Strip -->
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <a href="index.php?page=inspection_batch" class="qc-action-tile">
+                <span class="qc-action-tile-icon" style="background: var(--qc-accent-soft); color: var(--qc-accent);"><i class="bi bi-images"></i></span>
+                <div>
+                    <div class="fw-bold small">Quét Đa Ảnh / Gói .ZIP</div>
+                    <div class="text-muted" style="font-size: 0.76rem;">Tải 10–200+ ảnh &amp; tự tạo lô</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a href="index.php?page=batches" class="qc-action-tile">
+                <span class="qc-action-tile-icon" style="background: var(--qc-ok-soft); color: var(--qc-ok);"><i class="bi bi-boxes"></i></span>
+                <div>
+                    <div class="fw-bold small">Quản Lý Lô &amp; Cấp CoA</div>
+                    <div class="text-muted" style="font-size: 0.76rem;">Đổi tên, tách/gộp lô &amp; kiểm HOLD</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a href="index.php?page=shifts" class="qc-action-tile">
+                <span class="qc-action-tile-icon" style="background: var(--qc-pending-soft); color: var(--qc-pending);"><i class="bi bi-shield-lock-fill"></i></span>
+                <div>
+                    <div class="fw-bold small">Ca Sản Xuất &amp; Andon</div>
+                    <div class="text-muted" style="font-size: 0.76rem;">Golden Sample, Khóa sổ &amp; Bàn giao ca</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a href="index.php?page=ncr" class="qc-action-tile">
+                <span class="qc-action-tile-icon" style="background: var(--qc-defect-soft); color: var(--qc-defect);"><i class="bi bi-clipboard2-pulse"></i></span>
+                <div>
+                    <div class="fw-bold small">Hồ Sơ Lỗi NCR &amp; 8D</div>
+                    <div class="text-muted" style="font-size: 0.76rem;">Xử lý Rework, MRB &amp; xuất 8D B2B</div>
+                </div>
+            </a>
+        </div>
+    </div>
+
     <!-- Charts Row 1 -->
     <div class="row g-4 mb-4">
         <div class="col-lg-7">
@@ -145,7 +185,7 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
                 <div class="qc-card-header">
                     <h2 class="qc-card-title">
                         <i class="bi bi-pie-chart-fill text-danger"></i>
-                        <span>Phân bố 6 loại khuyết tật</span>
+                        <span>Phân bố các loại khuyết tật (15 lớp)</span>
                     </h2>
                     <div class="btn-group btn-group-sm" role="group" aria-label="Chế độ biểu đồ khuyết tật">
                         <button type="button"
@@ -172,9 +212,9 @@ $batchHeatmaps = $batchHeatmaps ?? ['ALL' => $heatmapData];
                 <div class="qc-card-header">
                     <h2 class="qc-card-title">
                         <i class="bi bi-graph-up-arrow text-success"></i>
-                        <span>Xu hướng kiểm định (14 ngày)</span>
+                        <span>Xu hướng kiểm định (14 ngày gần nhất)</span>
                     </h2>
-                    <code class="small text-muted">sp_get_daily_qc_report</code>
+                    <span class="status-pill status-neutral small">Theo ngày</span>
                 </div>
                 <div class="qc-card-body">
                     <canvas id="dailyTrendChart" style="max-height: 255px;"></canvas>

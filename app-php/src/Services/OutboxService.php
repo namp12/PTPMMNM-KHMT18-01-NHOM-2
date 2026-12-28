@@ -12,6 +12,26 @@ class OutboxService
         return trim((string)(getenv('OUTBOX_HMAC_SECRET') ?: getenv('HOLD_WEBHOOK_SECRET') ?: 'qms-enterprise-outbox-hmac-2026'));
     }
 
+    private static function canonicalizeArray(mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if (!array_is_list($value)) {
+            ksort($value);
+        }
+        foreach ($value as $k => $v) {
+            $value[$k] = self::canonicalizeArray($v);
+        }
+        return $value;
+    }
+
+    private static function canonicalJson(array $envelope): string
+    {
+        $sorted = self::canonicalizeArray($envelope);
+        return json_encode($sorted, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+    }
+
     /**
      * Đẩy bản tin tích hợp chuẩn JSON (có Idempotency Key & Chữ ký HMAC-SHA256) vào hàng đợi ERP / WMS / MES.
      */
@@ -40,7 +60,7 @@ class OutboxService
             'occurred_at'     => gmdate('Y-m-d\TH:i:s\Z'),
             'data'            => $payload,
         ];
-        $json = json_encode($envelope, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+        $json = self::canonicalJson($envelope);
         $hmac = hash_hmac('sha256', $json, self::getWebhookSecret());
 
         try {
@@ -160,8 +180,16 @@ class OutboxService
         if ($expectedHmac === '') {
             return false;
         }
-        $calc = hash_hmac('sha256', $payloadJson, self::getWebhookSecret());
-        return hash_equals($calc, $expectedHmac);
+        $secret = self::getWebhookSecret();
+        if (hash_equals(hash_hmac('sha256', $payloadJson, $secret), $expectedHmac)) {
+            return true;
+        }
+        $decoded = json_decode($payloadJson, true);
+        if (is_array($decoded)) {
+            $canonical = self::canonicalJson($decoded);
+            return hash_equals(hash_hmac('sha256', $canonical, $secret), $expectedHmac);
+        }
+        return false;
     }
 
     public static function dispatchAllPending(int $limit = 30): int

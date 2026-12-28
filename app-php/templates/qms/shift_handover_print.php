@@ -7,6 +7,17 @@
 </head>
 <body class="p-4 bg-white text-dark">
 <div class="container" style="max-width: 900px;">
+    <?php $companyBrand = \App\Services\CompanySettingsService::get(); ?>
+    <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom small">
+        <div>
+            <div class="fw-bold text-uppercase text-primary"><?= htmlspecialchars((string)$companyBrand['company_name'], ENT_QUOTES, 'UTF-8') ?></div>
+            <div class="text-muted"><?= htmlspecialchars((string)$companyBrand['plant_name'], ENT_QUOTES, 'UTF-8') ?> · MST: <?= htmlspecialchars((string)$companyBrand['tax_code'], ENT_QUOTES, 'UTF-8') ?></div>
+        </div>
+        <div class="text-end text-muted">
+            <div>Hotline QA: <?= htmlspecialchars((string)$companyBrand['hotline'], ENT_QUOTES, 'UTF-8') ?></div>
+            <div>Đại diện: <?= htmlspecialchars((string)$companyBrand['director_name'], ENT_QUOTES, 'UTF-8') ?></div>
+        </div>
+    </div>
     <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-4">
         <div>
             <div class="text-uppercase small fw-bold text-secondary">QMS / MES FACTORY SHIFT HANDOVER REPORT</div>

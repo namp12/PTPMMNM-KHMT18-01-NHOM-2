@@ -7,6 +7,17 @@
 </head>
 <body class="p-4 bg-white text-dark">
 <div class="container" style="max-width: 920px;">
+    <?php $companyBrand = \App\Services\CompanySettingsService::get(); ?>
+    <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom small">
+        <div>
+            <div class="fw-bold text-uppercase text-primary"><?= htmlspecialchars((string)$companyBrand['company_name'], ENT_QUOTES, 'UTF-8') ?></div>
+            <div class="text-muted"><?= htmlspecialchars((string)$companyBrand['plant_name'], ENT_QUOTES, 'UTF-8') ?> · MST: <?= htmlspecialchars((string)$companyBrand['tax_code'], ENT_QUOTES, 'UTF-8') ?></div>
+        </div>
+        <div class="text-end text-muted">
+            <div><?= htmlspecialchars((string)$companyBrand['address'], ENT_QUOTES, 'UTF-8') ?></div>
+            <div>Hotline QA: <?= htmlspecialchars((string)$companyBrand['hotline'], ENT_QUOTES, 'UTF-8') ?></div>
+        </div>
+    </div>
     <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
         <div>
             <div class="text-uppercase small fw-bold text-secondary">B2B QUALITY ASSURANCE — 8 DISCIPLINES (8D) PROBLEM SOLVING REPORT</div>

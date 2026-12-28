@@ -84,6 +84,17 @@ $approvals = $approvals ?? [];
     <?php else: ?>
     <div class="qc-card">
         <div class="qc-card-body p-4 p-md-5">
+            <?php $companyBrand = \App\Services\CompanySettingsService::get(); ?>
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-2 mb-3 border-bottom" style="font-size:0.82rem;">
+                <div>
+                    <div class="fw-bold text-uppercase text-primary"><?= htmlspecialchars((string)$companyBrand['company_name'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="text-muted"><?= htmlspecialchars((string)$companyBrand['plant_name'], ENT_QUOTES, 'UTF-8') ?> · MST: <?= htmlspecialchars((string)$companyBrand['tax_code'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="text-muted"><?= htmlspecialchars((string)$companyBrand['address'], ENT_QUOTES, 'UTF-8') ?> · Hotline: <?= htmlspecialchars((string)$companyBrand['hotline'], ENT_QUOTES, 'UTF-8') ?></div>
+                </div>
+                <a href="index.php?page=batch_qr_label&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" target="_blank" class="btn btn-outline-dark btn-sm no-print">
+                    <i class="bi bi-qr-code me-1"></i>In Tem QR Dán Kiện
+                </a>
+            </div>
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 border-bottom pb-3 mb-4">
                 <div>
                     <div class="page-eyebrow mb-1">CERTIFICATE OF ANALYSIS &amp; CONFORMANCE (CoA / CoC)</div>

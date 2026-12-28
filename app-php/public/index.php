@@ -32,6 +32,7 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 
 use App\Controllers\AuthController;
 use App\Controllers\BatchController;
+use App\Controllers\DirectorController;
 use App\Controllers\InspectionController;
 use App\Controllers\MediaController;
 use App\Controllers\ModelController;
@@ -191,6 +192,32 @@ try {
             $controller->index();
             break;
 
+        case 'executive':
+            $controller = new DirectorController();
+            $controller->executive();
+            break;
+
+        case 'export_shift_kpi_csv':
+            $controller = new DirectorController();
+            $controller->exportKpiCsv();
+            break;
+
+        case 'complaints':
+            $controller = new DirectorController();
+            $controller->complaints();
+            break;
+
+        case 'company_settings':
+            $controller = new DirectorController();
+            $controller->companySettings();
+            break;
+
+        case 'public_lot_qr':
+        case 'batch_qr_label':
+            $controller = new DirectorController();
+            $controller->publicLotQr();
+            break;
+
         case 'batch_print':
             $controller = new BatchController();
             $controller->printBatchReport();
@@ -261,8 +288,23 @@ try {
             exit;
     }
 } catch (\Throwable $e) {
-    error_log('[Router Error] ' . $e->getMessage());
+    error_log('[Router Error] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $isDebug = strtolower((string)(getenv('APP_DEBUG') ?: 'false')) === 'true';
+    $sqlState = ($e instanceof \PDOException) ? (string)$e->getCode() : '';
+    $rawMsg = $e->getMessage();
+
+    $isDbConnError = ($e instanceof \PDOException) && (
+        str_contains($rawMsg, 'SQLSTATE[HY000] [2002]') ||
+        str_contains($rawMsg, 'SQLSTATE[HY000] [1045]') ||
+        str_contains($rawMsg, 'SQLSTATE[HY000] [1049]') ||
+        str_contains($rawMsg, 'Lỗi kết nối cơ sở dữ liệu MySQL')
+    );
+    $isSchemaError = ($e instanceof \PDOException) && (
+        $sqlState === '42S02' || $sqlState === '42S22' ||
+        str_contains($rawMsg, 'Base table or view not found') ||
+        str_contains($rawMsg, 'Unknown column')
+    );
+
     http_response_code(500);
     ?>
     <!DOCTYPE html>
@@ -273,18 +315,24 @@ try {
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
     </head>
     <body class="bg-light p-5">
-        <div class="container" style="max-width: 700px;">
+        <div class="container" style="max-width: 720px;">
             <div class="card border-danger shadow-sm">
                 <div class="card-header bg-danger text-white">
                     <h5 class="mb-0">Hệ thống ghi nhận sự cố</h5>
                 </div>
                 <div class="card-body">
                     <?php if ($isDebug): ?>
-                        <p class="text-danger fw-bold"><?= htmlspecialchars($e->getMessage()) ?></p>
+                        <p class="text-danger fw-bold"><?= htmlspecialchars($rawMsg, ENT_QUOTES, 'UTF-8') ?></p>
+                    <?php elseif ($isDbConnError): ?>
+                        <p class="text-danger fw-bold">Không thể kết nối tới cơ sở dữ liệu MySQL.</p>
+                        <p class="text-muted small mb-2">Vui lòng kiểm tra dịch vụ MySQL đã bật (<code>sudo service mysql start</code>), thông tin tài khoản trong tệp <code>.env</code> hoặc khởi động lại qua <code>scripts/start_qc_station.sh</code>.</p>
+                    <?php elseif ($isSchemaError): ?>
+                        <p class="text-danger fw-bold">Cơ sở dữ liệu chưa được cập nhật đủ bảng/cột mới nhất.</p>
+                        <p class="text-muted small mb-2">Vui lòng chạy lại <code>scripts/start_qc_station.sh</code> (hoặc nạp các tệp <code>database/migrations/001</code>–<code>006</code>) để đồng bộ cấu trúc CSDL.</p>
                     <?php else: ?>
-                        <p class="text-danger fw-bold">Đã xảy ra lỗi nội bộ trong quá trình xử lý yêu cầu.</p>
+                        <p class="text-danger fw-bold">Đã xảy ra lỗi xử lý nội bộ trong ứng dụng.</p>
+                        <p class="text-muted small mb-2">Chi tiết kỹ thuật đã được ghi vào nhật ký máy chủ PHP (<code>error_log</code>). Hãy tải lại trang hoặc quay về trang chủ.</p>
                     <?php endif; ?>
-                    <p class="text-muted small">Vui lòng kiểm tra kết nối MySQL, tệp cấu hình <code>.env</code> hoặc nhật ký lỗi máy chủ.</p>
                     <a href="index.php" class="btn btn-outline-secondary btn-sm">Quay về trang chủ</a>
                 </div>
             </div>

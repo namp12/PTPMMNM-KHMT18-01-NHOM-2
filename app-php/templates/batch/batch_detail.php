@@ -48,6 +48,9 @@ $curStatus = (string)$batch['status'];
                     <i class="bi bi-lock-fill"></i> CoA Đang Khóa (<?= (int)($coaEligibility['open_ncr_count'] ?? 0) ?> NCR mở)
                 </a>
             <?php endif; ?>
+            <a href="index.php?page=batch_qr_label&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" target="_blank" class="btn btn-outline-dark btn-sm"><i class="bi bi-qr-code"></i> In Tem QR Dán Kiện</a>
+            <a href="index.php?page=public_lot_qr&batch_no=<?= urlencode((string)$batch['batch_no']) ?>" target="_blank" class="btn btn-outline-info btn-sm"><i class="bi bi-phone"></i> Trang QR Khách</a>
+            <a href="index.php?page=complaints&lookup_batch=<?= urlencode((string)$batch['batch_no']) ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-shield-exclamation"></i> Đối chất RMA</a>
             <a href="index.php?page=batches" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Danh sách Lô</a>
         </div>
     </div>

@@ -293,7 +293,16 @@ class OcapService
             ':iid'   => $inspectionId,
             ':det'   => $details,
         ]);
-        return (int)$db->lastInsertId();
+        $id = (int)$db->lastInsertId();
+        if ($severity === 'ANDON_STOP') {
+            AlertNotifierService::notify(
+                $ruleType,
+                "ANDON DỪNG CHUYỀN [{$code}] — " . ($line ?: 'Dây chuyền QC'),
+                $details,
+                'CRITICAL'
+            );
+        }
+        return $id;
     }
 
     public static function getAlerts(?string $status = null, int $limit = 50): array

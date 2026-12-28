@@ -3,24 +3,55 @@ $currentUser = \App\Controllers\AuthController::checkAuth();
 $currentPage = (string)($_GET['page'] ?? ($currentUser ? 'dashboard' : 'login'));
 $pageHeading = (string)($pageTitle ?? 'Hệ thống QC Bề mặt');
 $isAdmin = ($currentUser['role'] ?? '') === 'admin';
+$userRoleRaw = (string)($currentUser['role'] ?? 'qc_operator');
+$userRoleVi = match ($userRoleRaw) {
+    'admin'      => 'Quản trị hệ thống',
+    'qa_manager' => 'Quản lý QA',
+    'qc_lead'    => 'Trưởng nhóm QC',
+    default      => 'Nhân viên QC',
+};
+$isLeadOrUp = in_array($userRoleRaw, ['qc_lead', 'qa_manager', 'admin'], true);
 $userInitial = mb_strtoupper(mb_substr((string)($currentUser['full_name'] ?? 'U'), 0, 1, 'UTF-8'), 'UTF-8');
 $activeAndonCount = $currentUser ? \App\Services\OcapService::countActiveAndonStops() : 0;
 
-$navPrimary = [
+$navPrimary = [];
+if ($isLeadOrUp) {
+    $navPrimary[] = [
+        'id' => 'executive',
+        'href' => 'index.php?page=executive',
+        'icon' => 'bi-briefcase-fill',
+        'label' => 'Báo cáo Sáng Giám đốc',
+        'match' => ['executive'],
+    ];
+}
+$navPrimary = array_merge($navPrimary, [
     [
         'id' => 'dashboard',
         'href' => 'index.php?page=dashboard',
         'icon' => 'bi-grid-1x2-fill',
-        'label' => 'Tổng quan QC',
+        'label' => 'Tổng quan Điều hành',
         'match' => ['dashboard'],
     ],
     [
-        'id' => 'shifts',
-        'href' => 'index.php?page=shifts',
-        'icon' => 'bi-shield-lock-fill',
-        'label' => 'Vận hành Ca & Andon',
-        'match' => ['shifts', 'shift_handover_print'],
-        'badge' => $activeAndonCount > 0 ? $activeAndonCount : null,
+        'id' => 'inspection_create',
+        'href' => 'index.php?page=inspection_create',
+        'icon' => 'bi-plus-square-fill',
+        'label' => 'Quét ảnh đơn lẻ',
+        'match' => ['inspection_create'],
+    ],
+    [
+        'id' => 'inspection_batch',
+        'href' => 'index.php?page=inspection_batch',
+        'icon' => 'bi-images',
+        'label' => 'Quét đa ảnh / .ZIP',
+        'match' => ['inspection_batch'],
+    ],
+    [
+        'id' => 'inspection_camera',
+        'href' => 'index.php?page=inspection_camera',
+        'icon' => 'bi-camera-video-fill',
+        'label' => 'Camera trực tiếp',
+        'match' => ['inspection_camera'],
     ],
     [
         'id' => 'inspection',
@@ -29,36 +60,30 @@ $navPrimary = [
         'label' => 'Lịch sử kiểm định',
         'match' => ['inspection', 'inspection_detail', 'inspection_print'],
     ],
-    [
-        'id' => 'inspection_create',
-        'href' => 'index.php?page=inspection_create',
-        'icon' => 'bi-plus-square-fill',
-        'label' => 'Kiểm định đơn lẻ',
-        'match' => ['inspection_create'],
-    ],
-    [
-        'id' => 'inspection_batch',
-        'href' => 'index.php?page=inspection_batch',
-        'icon' => 'bi-images',
-        'label' => 'Kiểm định hàng loạt',
-        'match' => ['inspection_batch'],
-    ],
-    [
-        'id' => 'inspection_camera',
-        'href' => 'index.php?page=inspection_camera',
-        'icon' => 'bi-camera-video-fill',
-        'label' => 'Camera Realtime',
-        'match' => ['inspection_camera'],
-    ],
-];
+]);
 
-$navManage = [
+$navQms = [
     [
         'id' => 'batches',
         'href' => 'index.php?page=batches',
         'icon' => 'bi-boxes',
         'label' => 'Lô sản xuất & CoA',
         'match' => ['batches', 'batch_detail', 'batch_print'],
+    ],
+    [
+        'id' => 'shifts',
+        'href' => 'index.php?page=shifts',
+        'icon' => 'bi-shield-lock-fill',
+        'label' => 'Ca SX, Khóa sổ & Andon',
+        'match' => ['shifts', 'shift_handover_print'],
+        'badge' => $activeAndonCount > 0 ? $activeAndonCount : null,
+    ],
+    [
+        'id' => 'ncr',
+        'href' => 'index.php?page=ncr',
+        'icon' => 'bi-clipboard2-pulse',
+        'label' => 'Hồ sơ Lỗi NCR & 8D',
+        'match' => ['ncr', 'ncr_8d_print'],
     ],
     [
         'id' => 'suppliers',
@@ -71,15 +96,32 @@ $navManage = [
         'id' => 'standards',
         'href' => 'index.php?page=standards',
         'icon' => 'bi-rulers',
-        'label' => 'Tiêu chuẩn & Mô phỏng',
+        'label' => 'Tiêu chuẩn kiểm tra',
         'match' => ['standards'],
     ],
     [
-        'id' => 'ncr',
-        'href' => 'index.php?page=ncr',
-        'icon' => 'bi-clipboard2-pulse',
-        'label' => 'NCR, MRB & 8D Report',
-        'match' => ['ncr', 'ncr_8d_print'],
+        'id' => 'complaints',
+        'href' => 'index.php?page=complaints',
+        'icon' => 'bi-shield-exclamation',
+        'label' => 'Khiếu nại khách (RMA)',
+        'match' => ['complaints'],
+    ],
+];
+
+$navTech = [
+    [
+        'id' => 'company_settings',
+        'href' => 'index.php?page=company_settings',
+        'icon' => 'bi-building-gear',
+        'label' => 'Thương hiệu & Zalo/TG',
+        'match' => ['company_settings'],
+    ],
+    [
+        'id' => 'models',
+        'href' => 'index.php?page=models',
+        'icon' => 'bi-cpu-fill',
+        'label' => 'Mô hình AI & Tự học',
+        'match' => ['models'],
     ],
     [
         'id' => 'outbox',
@@ -87,13 +129,6 @@ $navManage = [
         'icon' => 'bi-diagram-3-fill',
         'label' => 'Tích hợp ERP / WMS',
         'match' => ['outbox'],
-    ],
-    [
-        'id' => 'models',
-        'href' => 'index.php?page=models',
-        'icon' => 'bi-cpu-fill',
-        'label' => 'Mô hình AI & Active Learning',
-        'match' => ['models'],
     ],
     [
         'id' => 'storage',
@@ -105,14 +140,14 @@ $navManage = [
 ];
 
 if ($isAdmin) {
-    $navManage[] = [
+    $navTech[] = [
         'id' => 'users',
         'href' => 'index.php?page=users',
         'icon' => 'bi-people-fill',
         'label' => 'Nhân sự & Phân quyền',
         'match' => ['users'],
     ];
-    $navManage[] = [
+    $navTech[] = [
         'id' => 'security_logs',
         'href' => 'index.php?page=security_logs',
         'icon' => 'bi-shield-check',
@@ -145,7 +180,7 @@ if ($isAdmin) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- Design System Styles -->
-    <link href="assets/css/qc-design-system.css?v=3.0" rel="stylesheet">
+    <link href="assets/css/qc-design-system.css?v=3.2" rel="stylesheet">
 
     <!-- Chart.js & Alpine.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -174,7 +209,7 @@ if ($isAdmin) {
         </div>
 
         <nav class="qc-sidebar-nav">
-            <div class="qc-nav-group-label"><span>Vận hành</span><i class="bi bi-arrow-up-right"></i></div>
+            <div class="qc-nav-group-label"><span>Vận hành Trạm QC</span><i class="bi bi-arrow-up-right"></i></div>
             <?php foreach ($navPrimary as $item): ?>
                 <?php $isActive = in_array($currentPage, $item['match'], true); ?>
                 <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
@@ -191,22 +226,42 @@ if ($isAdmin) {
                 </a>
             <?php endforeach; ?>
 
-            <div class="qc-nav-group-label mt-2"><span>Hệ thống</span><i class="bi bi-sliders2"></i></div>
-            <?php foreach ($navManage as $item): ?>
-                <?php $isActive = in_array($currentPage, $item['match'], true); ?>
-                <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
-                   class="qc-nav-link <?= $isActive ? 'active' : '' ?>"
-                   title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
-                   <?= $isActive ? 'aria-current="page"' : '' ?>>
-                    <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
-                    <span class="qc-nav-label d-flex justify-content-between align-items-center flex-fill">
-                        <span><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
-                        <?php if (!empty($item['badge'])): ?>
-                            <span class="badge rounded-pill bg-danger font-mono ms-1"><?= (int)$item['badge'] ?></span>
-                        <?php endif; ?>
-                    </span>
-                </a>
-            <?php endforeach; ?>
+            <div x-show="!simpleMode">
+                <div class="qc-nav-group-label mt-2"><span>Quản trị Sản xuất (QMS)</span><i class="bi bi-clipboard-check"></i></div>
+                <?php foreach ($navQms as $item): ?>
+                    <?php $isActive = in_array($currentPage, $item['match'], true); ?>
+                    <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
+                       class="qc-nav-link <?= $isActive ? 'active' : '' ?>"
+                       title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
+                       <?= $isActive ? 'aria-current="page"' : '' ?>>
+                        <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                        <span class="qc-nav-label d-flex justify-content-between align-items-center flex-fill">
+                            <span><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                            <?php if (!empty($item['badge'])): ?>
+                                <span class="badge rounded-pill bg-danger font-mono ms-1"><?= (int)$item['badge'] ?></span>
+                            <?php endif; ?>
+                        </span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+
+            <?php if ($isLeadOrUp): ?>
+                <div x-show="!simpleMode">
+                    <div class="qc-nav-group-label mt-2"><span>Kỹ thuật AI &amp; Quản trị</span><i class="bi bi-sliders2"></i></div>
+                    <?php foreach ($navTech as $item): ?>
+                        <?php $isActive = in_array($currentPage, $item['match'], true); ?>
+                        <a href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
+                           class="qc-nav-link <?= $isActive ? 'active' : '' ?>"
+                           title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>"
+                           <?= $isActive ? 'aria-current="page"' : '' ?>>
+                            <i class="bi <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                            <span class="qc-nav-label d-flex justify-content-between align-items-center flex-fill">
+                                <span><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                            </span>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </nav>
 
         <div class="qc-sidebar-footer">
@@ -214,7 +269,7 @@ if ($isAdmin) {
                 <span class="qc-avatar"><?= htmlspecialchars($userInitial, ENT_QUOTES, 'UTF-8') ?></span>
                 <div class="qc-user-meta">
                     <div class="qc-user-name"><?= htmlspecialchars((string)($currentUser['full_name'] ?? $currentUser['username']), ENT_QUOTES, 'UTF-8') ?></div>
-                    <div class="qc-user-role"><?= htmlspecialchars((string)($currentUser['role'] ?? 'operator'), ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="qc-user-role"><?= htmlspecialchars($userRoleVi, ENT_QUOTES, 'UTF-8') ?></div>
                 </div>
             </div>
         </div>
@@ -267,6 +322,15 @@ if ($isAdmin) {
                     <i class="bi bi-plus-lg"></i>
                     <span>Kiểm định mới</span>
                 </a>
+
+                <button type="button"
+                        class="qc-mode-pill d-none d-xl-inline-flex"
+                        :class="{ 'is-simple': simpleMode }"
+                        @click="toggleSimpleMode()"
+                        title="Bật chế độ Công nhân tối giản (ẩn menu kỹ thuật) hoặc Chế độ Quản trị đầy đủ">
+                    <i class="bi" :class="simpleMode ? 'bi-person-workspace' : 'bi-building-gear'"></i>
+                    <span x-text="simpleMode ? 'Chế độ Công nhân' : 'Chế độ Quản trị'"></span>
+                </button>
 
                 <button type="button"
                         class="qc-icon-btn"
@@ -376,6 +440,7 @@ function qcShell() {
     return {
         sidebarOpen: false,
         sidebarCollapsed: localStorage.getItem('qc_sidebar_collapsed') === '1',
+        simpleMode: localStorage.getItem('qc_simple_mode') === '1',
         theme: document.documentElement.getAttribute('data-bs-theme') || 'light',
         aiStatus: 'checking',
         aiLabel: 'AI: Kiểm tra...',
@@ -389,6 +454,10 @@ function qcShell() {
         toggleCollapse() {
             this.sidebarCollapsed = !this.sidebarCollapsed;
             localStorage.setItem('qc_sidebar_collapsed', this.sidebarCollapsed ? '1' : '0');
+        },
+        toggleSimpleMode() {
+            this.simpleMode = !this.simpleMode;
+            localStorage.setItem('qc_simple_mode', this.simpleMode ? '1' : '0');
         },
         toggleTheme() {
             this.theme = this.theme === 'dark' ? 'light' : 'dark';
